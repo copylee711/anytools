@@ -2,8 +2,11 @@ import { defineStore } from "pinia";
 import { isTauri } from "@tauri-apps/api/core";
 import { ref, watch } from "vue";
 
+import { defaultTranslateOptions } from "../api/translate";
 import { getSettings, type LayerMode, type OutputArgs, saveSettings } from "../api/app";
+import type { LlmSettings } from "../api/llm";
 import type { ParserKey } from "../api/ocr";
+import type { TranslateOptions } from "../api/translate";
 
 export interface Settings {
   engine: {
@@ -47,6 +50,9 @@ export interface Settings {
     /** 用户选择忽略的版本，自动检查时不再为它弹窗 */
     ignoredVersion: string;
   };
+  /** AI 服务：服务商列表与各功能使用的模型（首次启动时由后端从旧的 vlm 设置迁移生成） */
+  llm: LlmSettings;
+  translate: TranslateOptions;
   vlm: {
     provider: string;
     /** 为空用预设默认模型 */
@@ -100,6 +106,8 @@ export function defaultSettings(): Settings {
     batch: { parser: "multi_para", recurse: true, output: defaultOutput(["txt"]) },
     online: { chain: ["local"], timeout: 60, concurrency: 4, engines: {} },
     update: { autoCheck: true, ignoredVersion: "" },
+    llm: { providers: [], assign: {} },
+    translate: defaultTranslateOptions(),
     vlm: {
       provider: "deepseek",
       model: "",

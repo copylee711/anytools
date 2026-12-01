@@ -1,0 +1,25 @@
+[package]
+name = "anytools-translate"
+description = "AnyTools PDF 翻译：保留版面的双语 / 单语 PDF 翻译（版面分析、公式保护、大模型翻译、排版回填）"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+anytools-core.workspace = true
+anytools-engines.workspace = true
+anytools-pdf.workspace = true
+image.workspace = true
+lopdf.workspace = true
+oar-ocr.workspace = true
+pdfium-render.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+ttf-parser = "0.25"
+subsetter = "0.2"
+sha2 = "0.10"
+hex = "0.4"
+rayon = "1"

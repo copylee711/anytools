@@ -4,6 +4,7 @@ use std::time::Instant;
 
 use anytools_core::review::{self, ReviewOutcome, Reviewer};
 use anytools_core::{Guard, PageResult, TextBlock};
+use anytools_engines::llm;
 use anytools_engines::vlm::{self, VlmPreset, VlmReviewer};
 use serde::Serialize;
 use tauri::State;
@@ -50,7 +51,7 @@ pub async fn vlm_test(settings: State<'_, SettingsState>) -> Result<VlmTestResul
             ],
             ..Default::default()
         };
-        let r = engines::vlm_client(&v).and_then(|client| {
+        let r = engines::vlm_client(&v, llm::feature::REVIEW).and_then(|client| {
             let model = client.model().to_owned();
             VlmReviewer::new(client, Guard::default())
                 .review(&img, &page)
@@ -103,7 +104,7 @@ pub async fn review_image(
         let img = image::open(&path)
             .map_err(|e| format!("无法打开图片：{e}"))?
             .to_rgb8();
-        let client = engines::vlm_client(&v)?;
+        let client = engines::vlm_client(&v, llm::feature::REVIEW)?;
         let outcome = VlmReviewer::new(client, Guard::default())
             .review(&img, &page)
             .map_err(|e| e.to_string())?;

@@ -5,6 +5,7 @@ mod commands;
 mod engines;
 mod hotkeys;
 mod jobs;
+mod llm_cmds;
 mod online_cmds;
 mod secrets;
 mod settings;
@@ -176,6 +177,9 @@ pub fn run() {
             online_cmds::secret_set,
             online_cmds::online_test,
             online_cmds::mineru_start,
+            llm_cmds::llm_presets,
+            llm_cmds::llm_models,
+            llm_cmds::llm_test,
             vlm_cmds::vlm_presets,
             vlm_cmds::vlm_test,
             vlm_cmds::review_image,

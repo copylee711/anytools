@@ -13,9 +13,11 @@ export const navItems: NavItem[] = [
   { path: "/batch-ocr", label: "nav.batchOcr", icon: "images" },
   { path: "/batch-doc", label: "nav.batchDoc", icon: "document" },
   { path: "/qrcode", label: "nav.qrcode", icon: "qrcode" },
+  { path: "/translate", label: "nav.translate", icon: "translate" },
 ];
 
 export const bottomNavItems: NavItem[] = [
+  { path: "/ai", label: "nav.ai", icon: "sparkle" },
   { path: "/settings", label: "nav.settings", icon: "settings" },
   { path: "/about", label: "nav.about", icon: "info" },
 ];
@@ -26,6 +28,8 @@ const routes: RouteRecordRaw[] = [
   { path: "/batch-ocr", component: () => import("./pages/BatchOcr.vue") },
   { path: "/batch-doc", component: () => import("./pages/BatchDoc.vue") },
   { path: "/qrcode", component: () => import("./pages/QrCode.vue") },
+  { path: "/translate", component: () => import("./pages/PdfTranslate.vue") },
+  { path: "/ai", component: () => import("./pages/AiServices.vue") },
   { path: "/settings", component: () => import("./pages/Settings.vue") },
   { path: "/about", component: () => import("./pages/About.vue") },
   { path: "/overlay", component: () => import("./pages/Overlay.vue") },

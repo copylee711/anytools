@@ -8,6 +8,7 @@
 
 pub mod chain;
 pub mod credentials;
+pub mod llm;
 pub mod local;
 pub mod online;
 pub mod vlm;

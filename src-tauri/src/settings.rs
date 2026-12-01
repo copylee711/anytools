@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
+use anytools_engines::llm::LlmSettings;
 use anytools_engines::{Device, LocalModel};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -85,6 +86,9 @@ pub struct VlmSettings {
     pub base_url: String,
     pub timeout: u64,
     pub review: ReviewSettings,
+    /// 大模型服务（来自设置的 `llm` 字段，不随 `vlm` 保存）。
+    #[serde(skip)]
+    pub llm: LlmSettings,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -109,6 +113,7 @@ impl Default for VlmSettings {
             base_url: String::new(),
             timeout: 60,
             review: ReviewSettings::default(),
+            llm: LlmSettings::default(),
         }
     }
 }
@@ -125,6 +130,41 @@ impl Default for ReviewSettings {
     }
 }
 
+/// 旧版只有一个视觉大模型服务（`vlm.provider/model/baseUrl`）。没有 `llm` 字段时据此生成
+/// 服务商列表，各功能都指向它；新安装则得到一个 DeepSeek 实例。返回是否做了迁移。
+fn migrate_llm(value: &mut Value) -> bool {
+    let Some(obj) = value.as_object_mut() else {
+        return false;
+    };
+    if obj.get("llm").is_some_and(|v| v["providers"].is_array()) {
+        return false;
+    }
+    let s = |k: &str| {
+        obj.get("vlm")
+            .and_then(|v| v.get(k))
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned()
+    };
+    let provider = s("provider");
+    let llm = LlmSettings::initial(
+        if provider.is_empty() {
+            "deepseek"
+        } else {
+            &provider
+        },
+        &s("model"),
+        &s("baseUrl"),
+    );
+    match serde_json::to_value(llm) {
+        Ok(v) => {
+            obj.insert("llm".into(), v);
+            true
+        }
+        Err(_) => false,
+    }
+}
+
 pub struct SettingsState {
     path: PathBuf,
     value: Mutex<Value>,
@@ -137,10 +177,16 @@ impl SettingsState {
             .and_then(|s| serde_json::from_str::<Value>(&s).ok())
             .filter(Value::is_object)
             .unwrap_or_else(|| Value::Object(Map::new()));
-        Self {
+        let mut value = value;
+        let migrated = migrate_llm(&mut value);
+        let state = Self {
             path,
-            value: Mutex::new(value),
+            value: Mutex::new(value.clone()),
+        };
+        if migrated && let Err(e) = state.save(value) {
+            tracing::warn!("保存迁移后的设置失败：{e}");
         }
+        state
     }
 
     pub fn get(&self) -> Value {
@@ -162,8 +208,19 @@ impl SettingsState {
     }
 
     pub fn vlm(&self) -> VlmSettings {
-        self.get()
+        let mut v: VlmSettings = self
+            .get()
             .get("vlm")
+            .and_then(|v| serde_json::from_value(v.clone()).ok())
+            .unwrap_or_default();
+        v.llm = self.llm();
+        v
+    }
+
+    /// 大模型服务设置。
+    pub fn llm(&self) -> LlmSettings {
+        self.get()
+            .get("llm")
             .and_then(|v| serde_json::from_value(v.clone()).ok())
             .unwrap_or_default()
     }

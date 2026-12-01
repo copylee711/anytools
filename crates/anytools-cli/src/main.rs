@@ -44,6 +44,8 @@ enum Command {
     Mcp(McpArgs),
     /// 为扫描件 PDF 添加不可见文字层，生成可搜索 PDF（类似 ocrmypdf）
     Pdf(pdf::PdfArgs),
+    /// 保留版面翻译 PDF（公式不动），输出单语与双语对照 PDF
+    Translate(translate::TranslateArgs),
 }
 
 #[derive(Args)]
@@ -307,7 +309,7 @@ impl EngineArgs {
         let models_dir = self
             .models_dir
             .clone()
-            .or_else(|| dirs::data_dir().map(|d| d.join("anytools").join("models")));
+            .or_else(|| Some(default_models_dir()));
         let t = Instant::now();
         let engine = LocalEngine::new(LocalConfig {
             model: self.model,
@@ -376,11 +378,24 @@ fn run_ocr(args: OcrArgs) -> Result<()> {
     Ok(())
 }
 
+/// 默认模型目录 `%APPDATA%/anytools/models`；改名前的 `%APPDATA%/anyocr` 存在且新目录不存在时整体迁移。
+pub(crate) fn default_models_dir() -> PathBuf {
+    let Some(data) = dirs::data_dir() else {
+        return PathBuf::from("models");
+    };
+    let new = data.join("anytools");
+    let old = data.join("anyocr");
+    if !new.exists() && old.is_dir() {
+        let _ = std::fs::rename(&old, &new);
+    }
+    new.join("models")
+}
+
 fn main() -> Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "anytools=info,warn".into()),
+                .unwrap_or_else(|_| "anytools=info,warn,lopdf=error".into()),
         )
         .with_writer(std::io::stderr)
         .init();
@@ -395,6 +410,7 @@ fn main() -> Result<()> {
             Ok(())
         }
         Command::Pdf(a) => pdf::run(a),
+        Command::Translate(a) => translate::run(a),
     }
 }
 
@@ -402,6 +418,7 @@ mod auth;
 mod index;
 mod mcp;
 mod pdf;
+mod translate;
 
 mod bench {
     use std::sync::mpsc;

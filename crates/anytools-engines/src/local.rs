@@ -147,7 +147,8 @@ pub fn set_models_dir(dir: &Path) {
     });
 }
 
-fn session_config(cfg: &LocalConfig) -> Option<OrtSessionConfig> {
+/// 按设备与线程设置构造 ONNX Runtime 会话配置（版面分析等其他模型也复用）。
+pub fn session_config(cfg: &LocalConfig) -> Option<OrtSessionConfig> {
     let base = match cfg.device {
         Device::Auto => OrtSessionConfig::auto(),
         Device::Cpu => {

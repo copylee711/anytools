@@ -16,6 +16,7 @@ anytools-engines = { path = "crates/anytools-engines" }
 anytools-pdf = { path = "crates/anytools-pdf" }
 anytools-output = { path = "crates/anytools-output" }
 anytools-qrcode = { path = "crates/anytools-qrcode" }
+anytools-translate = { path = "crates/anytools-translate" }
 
 anyhow = "1"
 thiserror = "2"
