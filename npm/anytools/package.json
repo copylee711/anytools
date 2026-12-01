@@ -1,7 +1,7 @@
 {
   "name": "@copylee/anytools",
   "version": "0.1.0",
-  "description": "本地 OCR 命令行与 MCP 服务：识别图片、读取与搜索扫描件 PDF、为扫描件添加可搜索文字层。`npx -y @copylee/anytools mcp` 即可接入 Claude Code、Codex 等智能体。",
+  "description": "AnyTools 命令行与 MCP 服务：本地 OCR、扫描件 PDF 读取与搜索、可搜索文字层、保留版面的 PDF 翻译。`npx -y @copylee/anytools mcp` 即可接入 Claude Code、Codex 等智能体。",
   "keywords": [
     "ocr",
     "pdf",

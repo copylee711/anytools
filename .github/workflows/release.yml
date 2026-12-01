@@ -4,8 +4,8 @@
 # - 若配置了 NPM_TOKEN，同时发布 npm 包 @copylee/anytools 与 @copylee/anytools-win32-x64
 #
 # 需要的仓库 Secrets：
-#   TAURI_SIGNING_PRIVATE_KEY           更新签名私钥（本机 %USERPROFILE%\.tauri\anytools.key 的内容）
-#   TAURI_SIGNING_PRIVATE_KEY_PASSWORD  私钥密码（%USERPROFILE%\.tauri\anytools.key.password）
+#   TAURI_SIGNING_PRIVATE_KEY           更新签名私钥（本机 %USERPROFILE%\.tauri\anyocr.key 的内容，文件名沿用改名前）
+#   TAURI_SIGNING_PRIVATE_KEY_PASSWORD  私钥密码（%USERPROFILE%\.tauri\anyocr.key.password）
 #   NPM_TOKEN                           可选，npm 发布令牌
 name: Release
 
@@ -44,6 +44,17 @@ jobs:
             throw "标签 $tag 与版本号不一致：package.json=$pkg tauri.conf.json=$tauri Cargo.toml=$cargo"
           }
 
+      - name: 读取发布说明
+        id: notes
+        shell: pwsh
+        run: |
+          # docs/release-notes/<标签>.md 存在时作为发布说明（也写进 latest.json，应用内更新弹窗显示）
+          $file = "docs/release-notes/${{ github.ref_name }}.md"
+          $intro = if (Test-Path $file) { (Get-Content $file -Raw -Encoding utf8).Trim() + "`n`n---`n" } else { "" }
+          $body = $intro + "下载 ``AnyTools_*_x64-setup.exe`` 安装。已安装的版本会在启动时提示更新，也可以在“设置 → 更新”中手动检查。`n命令行与 MCP 服务：下载 ``anytools-cli-*-win-x64.zip``，或运行 ``npx -y @copylee/anytools --help``。"
+          $eof = "EOF_" + [guid]::NewGuid().ToString("N")
+          "body<<$eof`n$body`n$eof" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
       - name: 下载 PDFium
         shell: pwsh
         run: ./scripts/fetch-pdfium.ps1
@@ -58,9 +69,7 @@ jobs:
         with:
           tagName: ${{ github.ref_name }}
           releaseName: AnyTools ${{ github.ref_name }}
-          releaseBody: |
-            下载 `AnyTools_*_x64-setup.exe` 安装。已安装的版本会在启动时提示更新，也可以在“设置 → 更新”中手动检查。
-            命令行与 MCP 服务：下载 `anytools-cli-*-win-x64.zip`，或运行 `npx -y @copylee/anytools --help`。
+          releaseBody: ${{ steps.notes.outputs.body }}
           releaseDraft: false
           prerelease: false
           includeUpdaterJson: true
