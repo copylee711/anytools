@@ -233,6 +233,28 @@ pub async fn clipboard_recognize(app: AppHandle, mode: Mode) -> Result<(), Strin
         .map_err(|e| e.to_string())?
 }
 
+/// 识别前端粘贴事件中的图片字节：请求体为原始字节，`x-mode` 头为 `ocr` / `qrcode`。
+#[tauri::command]
+pub async fn recognize_image_bytes(
+    app: AppHandle,
+    request: tauri::ipc::Request<'_>,
+) -> Result<(), String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body().clone() else {
+        return Err("请求体应为图片字节".into());
+    };
+    let mode = match request
+        .headers()
+        .get("x-mode")
+        .and_then(|v| v.to_str().ok())
+    {
+        Some("qrcode") => Mode::Qrcode,
+        _ => Mode::Ocr,
+    };
+    tauri::async_runtime::spawn_blocking(move || capture::from_bytes(&app, &bytes, mode))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 pub fn apply_hotkeys(app: AppHandle, hotkeys: Hotkeys) -> Vec<HotkeyError> {
     hotkeys::apply(&app, &hotkeys)

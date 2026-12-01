@@ -146,11 +146,17 @@ pub fn start(app: &AppHandle, mode: Mode) -> Result<(), String> {
             .and_then(|w| w.is_minimized().ok())
             .unwrap_or(false);
     *state.main_was_visible.lock().map_err(|e| e.to_string())? = visible;
-    if visible && ss.hide_window {
-        if let Some(w) = &main {
-            let _ = w.hide();
-        }
-        std::thread::sleep(Duration::from_millis(120)); // 等待窗口隐藏动画结束
+    if visible
+        && ss.hide_window
+        && let Some(w) = &main
+    {
+        // Windows 隐藏窗口时有约 200 ms 的淡出动画，固定等待不可靠，截到的画面会带主窗口残影。
+        // 先临时关闭 DWM 过渡动画让窗口立即消失，再等 DWM 合成一帧。
+        set_dwm_transitions(w, false);
+        let _ = w.hide();
+        dwm_flush();
+        std::thread::sleep(Duration::from_millis(30));
+        set_dwm_transitions(w, true);
     }
 
     let monitors = xcap::Monitor::all().map_err(|e| format!("无法枚举屏幕：{e}"))?;
@@ -186,6 +192,36 @@ pub fn start(app: &AppHandle, mode: Mode) -> Result<(), String> {
     }
     *state.shots.lock().map_err(|e| e.to_string())? = shots;
     Ok(())
+}
+
+/// 开关窗口的 DWM 过渡动画（最小化、隐藏时的淡出等）。
+#[cfg(windows)]
+fn set_dwm_transitions(w: &tauri::WebviewWindow, enabled: bool) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::Graphics::Dwm::{DWMWA_TRANSITIONS_FORCEDISABLED, DwmSetWindowAttribute};
+    let Ok(h) = w.hwnd() else { return };
+    let disabled: i32 = i32::from(!enabled);
+    // SAFETY：hwnd 来自存活的窗口，属性值是 4 字节 BOOL。
+    unsafe {
+        let _ = DwmSetWindowAttribute(
+            HWND(h.0),
+            DWMWA_TRANSITIONS_FORCEDISABLED,
+            (&raw const disabled).cast(),
+            std::mem::size_of::<i32>() as u32,
+        );
+    }
+}
+
+#[cfg(not(windows))]
+fn set_dwm_transitions(_w: &tauri::WebviewWindow, _enabled: bool) {}
+
+/// 等待 DWM 完成下一次合成，确保已隐藏的窗口不再出现在屏幕画面中。
+fn dwm_flush() {
+    #[cfg(windows)]
+    // SAFETY：无参数的系统调用。
+    unsafe {
+        let _ = windows::Win32::Graphics::Dwm::DwmFlush();
+    }
 }
 
 /// 遮罩页取截图像素：前 8 字节为宽、高（u32 小端），其后为 RGBA。
@@ -304,16 +340,39 @@ pub fn repeat_last(app: &AppHandle, mode: Mode) -> Result<(), String> {
     Ok(())
 }
 
-/// 识别剪贴板中的图片。
+/// 识别剪贴板中的图片：位图数据优先，其次是资源管理器中复制的图片文件。
 pub fn from_clipboard(app: &AppHandle, mode: Mode) -> Result<(), String> {
     let mut cb = arboard::Clipboard::new().map_err(|e| e.to_string())?;
-    let data = cb.get_image().map_err(|_| "剪贴板中没有图片".to_string())?;
-    let img = RgbaImage::from_raw(
-        data.width as u32,
-        data.height as u32,
-        data.bytes.into_owned(),
-    )
-    .ok_or("剪贴板图片格式无效")?;
+    let img = match cb.get_image() {
+        Ok(data) => RgbaImage::from_raw(
+            data.width as u32,
+            data.height as u32,
+            data.bytes.into_owned(),
+        )
+        .ok_or("剪贴板图片格式无效")?,
+        Err(_) => {
+            let files = cb
+                .get()
+                .file_list()
+                .map_err(|_| "剪贴板中没有图片".to_string())?;
+            let path = files
+                .iter()
+                .find(|p| image::ImageFormat::from_path(p).is_ok())
+                .ok_or("剪贴板中没有图片")?;
+            image::open(path)
+                .map_err(|e| format!("无法打开图片：{e}"))?
+                .to_rgba8()
+        }
+    };
+    recognize_and_report(app, img, mode);
+    Ok(())
+}
+
+/// 识别一段已编码的图片（前端粘贴事件拿到的 png / jpg 等）。
+pub fn from_bytes(app: &AppHandle, bytes: &[u8], mode: Mode) -> Result<(), String> {
+    let img = image::load_from_memory(bytes)
+        .map_err(|e| format!("无法解析剪贴板图片：{e}"))?
+        .to_rgba8();
     recognize_and_report(app, img, mode);
     Ok(())
 }

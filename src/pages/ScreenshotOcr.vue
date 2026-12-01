@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // 截图识别：快捷键 / 按钮截图、粘贴图片、打开图片。结果来自全局 capture store。
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, ref } from "vue";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { NButton, NSelect, NSpin, useMessage } from "naive-ui";
@@ -8,7 +8,8 @@ import { useI18n } from "vue-i18n";
 
 import { ocrImageFile, type PageResult, pageText, PARSERS, type ParserKey } from "../api/ocr";
 import AppIcon from "../components/AppIcon.vue";
-import { captureRepeat, captureStart, clipboardRecognize, useCapture } from "../stores/capture";
+import { usePasteImage } from "../composables/usePasteImage";
+import { captureRepeat, captureStart, clipboardRecognize, recognizeImageBytes, useCapture } from "../stores/capture";
 import { useSettings } from "../stores/settings";
 
 const { t } = useI18n();
@@ -69,13 +70,8 @@ const shoot = () => call(() => captureStart("ocr"));
 const paste = () => call(() => clipboardRecognize("ocr"));
 const again = () => call(() => captureRepeat("ocr"));
 
-function onKey(e: KeyboardEvent) {
-  // 页面内 Ctrl+V：识别剪贴板图片（输入框内除外）
-  const tag = (e.target as HTMLElement | null)?.tagName;
-  if (e.ctrlKey && e.key.toLowerCase() === "v" && tag !== "INPUT" && tag !== "TEXTAREA") paste();
-}
-onMounted(() => window.addEventListener("keydown", onKey));
-onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
+// 页面内 Ctrl+V：识别剪贴板图片（输入框内除外）
+usePasteImage((bytes) => call(() => recognizeImageBytes("ocr", bytes)), paste);
 
 async function copy() {
   await navigator.clipboard.writeText(text.value);

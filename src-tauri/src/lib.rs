@@ -25,6 +25,34 @@ fn show_main(app: &tauri::AppHandle) {
     }
 }
 
+/// 按所在屏幕的工作区（去掉任务栏）确定主窗口初始大小并居中：
+/// 默认 1200×780 逻辑像素，最多占工作区的 80%，四周留出间距。
+fn fit_main_window(app: &tauri::App) {
+    let Some(w) = app.get_webview_window("main") else {
+        return;
+    };
+    let Ok(Some(m)) = w.current_monitor().or_else(|_| w.primary_monitor()) else {
+        return;
+    };
+    let area = m.work_area();
+    let scale = m.scale_factor();
+    let (aw, ah) = (f64::from(area.size.width), f64::from(area.size.height));
+    let min_w = 920.0 * scale;
+    let min_h = 600.0 * scale;
+    let width = (1200.0 * scale).min(aw * 0.8).max(min_w.min(aw));
+    let height = (780.0 * scale).min(ah * 0.8).max(min_h.min(ah));
+    let x = f64::from(area.position.x) + (aw - width) / 2.0;
+    let y = f64::from(area.position.y) + (ah - height) / 2.0;
+    let _ = w.set_size(tauri::PhysicalSize::new(
+        width.round() as u32,
+        height.round() as u32,
+    ));
+    let _ = w.set_position(tauri::PhysicalPosition::new(
+        x.round() as i32,
+        y.round() as i32,
+    ));
+}
+
 fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
     let show = MenuItem::with_id(app, "show", "显示主窗口", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "退出 AnyOCR", true, None::<&str>)?;
@@ -102,6 +130,9 @@ pub fn run() {
                 tracing::warn!("快捷键 {} 注册失败：{}", e.name, e.error);
             }
             setup_tray(app)?;
+            fit_main_window(app);
+            // 窗口在配置里默认隐藏，定好大小和位置后再显示，避免启动时跳动
+            show_main(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -120,6 +151,7 @@ pub fn run() {
             commands::capture_cancel,
             commands::capture_repeat,
             commands::clipboard_recognize,
+            commands::recognize_image_bytes,
             commands::apply_hotkeys,
             commands::qr_read_file,
             commands::qr_write,

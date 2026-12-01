@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // 二维码：截图 / 粘贴 / 打开图片识别（可预处理）；由文本生成多种码制并保存。
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { convertFileSrc, invoke, isTauri } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { NButton, NInput, NInputNumber, NSelect, NSlider, useMessage } from "naive-ui";
@@ -10,7 +10,8 @@ import AppIcon from "../components/AppIcon.vue";
 import Group from "../components/ui/Group.vue";
 import Row from "../components/ui/Row.vue";
 import Segmented from "../components/ui/Segmented.vue";
-import { captureStart, clipboardRecognize, type QrCode, useCapture } from "../stores/capture";
+import { usePasteImage } from "../composables/usePasteImage";
+import { captureStart, clipboardRecognize, type QrCode, recognizeImageBytes, useCapture } from "../stores/capture";
 import { useSettings } from "../stores/settings";
 
 const { t } = useI18n();
@@ -112,14 +113,11 @@ const formats = [
   "ITF",
 ];
 
-function onKey(e: KeyboardEvent) {
-  const tag = (e.target as HTMLElement | null)?.tagName;
-  if (tab.value === "read" && e.ctrlKey && e.key.toLowerCase() === "v" && tag !== "INPUT" && tag !== "TEXTAREA") {
-    call(() => clipboardRecognize("qrcode"));
-  }
-}
-onMounted(() => window.addEventListener("keydown", onKey));
-onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
+usePasteImage(
+  (bytes) => call(() => recognizeImageBytes("qrcode", bytes)),
+  () => call(() => clipboardRecognize("qrcode")),
+  () => tab.value === "read",
+);
 </script>
 
 <template>

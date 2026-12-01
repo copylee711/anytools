@@ -27,6 +27,9 @@ export interface CaptureResult {
 export const captureStart = (mode: CaptureMode) => invoke<void>("capture_start", { mode });
 export const captureRepeat = (mode: CaptureMode) => invoke<void>("capture_repeat", { mode });
 export const clipboardRecognize = (mode: CaptureMode) => invoke<void>("clipboard_recognize", { mode });
+/** 识别一段已编码的图片字节（粘贴事件中拿到的 png/jpg），走二进制 IPC。 */
+export const recognizeImageBytes = (mode: CaptureMode, bytes: Uint8Array) =>
+  invoke<void>("recognize_image_bytes", bytes, { headers: { "x-mode": mode } });
 
 /** 截图结果的复核状态。 */
 export interface ReviewState {

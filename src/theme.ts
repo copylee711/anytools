@@ -7,6 +7,10 @@ const shared: GlobalThemeOverrides["common"] = {
   fontFamilyMono: '"SF Mono", "Cascadia Code", "JetBrains Mono", Consolas, monospace',
   borderRadius: "10px",
   borderRadiusSmall: "8px",
+  // 滚动条细而淡，悬停时才加深
+  scrollbarWidth: "4px",
+  scrollbarHeight: "4px",
+  scrollbarBorderRadius: "4px",
 };
 
 export const lightOverrides: GlobalThemeOverrides = {
@@ -24,6 +28,8 @@ export const lightOverrides: GlobalThemeOverrides = {
     cardColor: "#FFFFFF",
     borderColor: "rgba(60, 60, 67, 0.12)",
     textColorBase: "#000000",
+    scrollbarColor: "rgba(60, 60, 67, 0.14)",
+    scrollbarColorHover: "rgba(60, 60, 67, 0.32)",
   },
   Button: { borderRadiusMedium: "10px", fontWeight: "600" },
 };
@@ -44,6 +50,8 @@ export const darkOverrides: GlobalThemeOverrides = {
     modalColor: "#1C1C1E",
     popoverColor: "#2C2C2E",
     borderColor: "rgba(84, 84, 88, 0.6)",
+    scrollbarColor: "rgba(235, 235, 245, 0.14)",
+    scrollbarColorHover: "rgba(235, 235, 245, 0.32)",
   },
   Button: { borderRadiusMedium: "10px", fontWeight: "600" },
 };

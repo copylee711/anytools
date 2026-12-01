@@ -239,6 +239,7 @@ dependencies = [
  "tauri-plugin-updater",
  "tracing",
  "tracing-subscriber",
+ "windows",
  "xcap",
 ]
 
