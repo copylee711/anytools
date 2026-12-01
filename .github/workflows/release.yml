@@ -1,12 +1,12 @@
 # 发布：推送 v* 标签（如 v0.2.0）后自动构建并发布到 GitHub Release。
 # - 桌面安装包（NSIS）+ 签名的更新包 + latest.json（应用内“检查更新”读取它）
 # - 命令行压缩包 anytools-cli-<版本>-win-x64.zip
-# - 若配置了 NPM_TOKEN，同时发布 npm 包 @copylee/anytools 与 @copylee/anytools-win32-x64
+# - npm 包 @copylee/anytools 与 @copylee/anytools-win32-x64（trusted publishing，
+#   需在 npmjs.com 两个包的 Settings 里把本仓库的 release.yml 设为 Trusted Publisher）
 #
 # 需要的仓库 Secrets：
 #   TAURI_SIGNING_PRIVATE_KEY           更新签名私钥（本机 %USERPROFILE%\.tauri\anyocr.key 的内容，文件名沿用改名前）
 #   TAURI_SIGNING_PRIVATE_KEY_PASSWORD  私钥密码（%USERPROFILE%\.tauri\anyocr.key.password）
-#   NPM_TOKEN                           可选，npm 发布令牌
 name: Release
 
 on:
@@ -15,13 +15,11 @@ on:
 
 permissions:
   contents: write
+  id-token: write # npm trusted publishing
 
 jobs:
   release:
     runs-on: windows-latest
-    env:
-      # 步骤的 if 只能读取作业级 env，借此判断是否配置了 npm 令牌
-      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -51,7 +49,7 @@ jobs:
           # docs/release-notes/<标签>.md 存在时作为发布说明（也写进 latest.json，应用内更新弹窗显示）
           $file = "docs/release-notes/${{ github.ref_name }}.md"
           $intro = if (Test-Path $file) { (Get-Content $file -Raw -Encoding utf8).Trim() + "`n`n---`n" } else { "" }
-          $body = $intro + "下载 ``AnyTools_*_x64-setup.exe`` 安装。已安装的版本会在启动时提示更新，也可以在“设置 → 更新”中手动检查。`n命令行与 MCP 服务：下载 ``anytools-cli-*-win-x64.zip``，或运行 ``npx -y @copylee/anytools --help``。"
+          $body = $intro + "下载 ``AnyTools_*_x64-setup.exe`` 安装。已安装的版本会在启动时提示更新，也可以在「设置 → 更新」中手动检查。`n命令行与 MCP 服务：下载 ``anytools-cli-*-win-x64.zip``，或运行 ``npx -y @copylee/anytools --help``。"
           $eof = "EOF_" + [guid]::NewGuid().ToString("N")
           "body<<$eof`n$body`n$eof" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
@@ -91,8 +89,6 @@ jobs:
           gh release upload "${{ github.ref_name }}" $zip --clobber
 
       - name: 发布 npm 包
-        if: ${{ env.NPM_TOKEN != '' }}
+        # trusted publishing：npm 用 GitHub OIDC 换取短期令牌并自动生成 provenance，不需要 NPM_TOKEN
         shell: pwsh
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: ./scripts/pack-npm.ps1 -Publish

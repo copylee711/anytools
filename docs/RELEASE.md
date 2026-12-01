@@ -11,9 +11,15 @@
    ```powershell
    Get-Content "$env:USERPROFILE\.tauri\anyocr.key" -Raw | gh secret set TAURI_SIGNING_PRIVATE_KEY
    Get-Content "$env:USERPROFILE\.tauri\anyocr.key.password" -Raw | gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD
-   # 可选：在 CI 中自动发布 npm 包（npmjs.com → Access Tokens → Granular，授予 anytools 与 @copylee 的发布权限）
-   gh secret set NPM_TOKEN
    ```
+
+3. **npm trusted publishing**（不需要 NPM_TOKEN）：在 npmjs.com 打开 `@copylee/anytools` 和 `@copylee/anytools-win32-x64` 的 Settings → Trusted Publisher，选 GitHub Actions，填写：
+   - Organization or user：`copylee711`
+   - Repository：`anytools`
+   - Workflow filename：`release.yml`
+   - Environment：留空
+
+   包第一次发布前可以先用 `pwsh scripts/pack-npm.ps1 -Stage` 暂存，让包名在 npm 上出现，再配置 Trusted Publisher。
 
 ## 每次发布
 
@@ -30,7 +36,7 @@
 4. `.github/workflows/release.yml` 会自动完成：
    - 构建 NSIS 安装包和签名的更新包，生成 `latest.json`，创建 GitHub Release；
    - 构建命令行，上传 `anytools-cli-<版本>-win-x64.zip`（含 `anytools.exe`、`pdfium.dll`）；
-   - 如果配置了 `NPM_TOKEN`，发布 npm 包 `@copylee/anytools` 和 `@copylee/anytools-win32-x64`。
+   - 通过 trusted publishing 发布 npm 包 `@copylee/anytools` 和 `@copylee/anytools-win32-x64`（带 provenance；已发布的版本会跳过）。
 
 已安装的应用启动时会读取 `https://github.com/copylee711/anytools/releases/latest/download/latest.json`，发现新版本就弹窗提醒，用户可以一键更新。
 

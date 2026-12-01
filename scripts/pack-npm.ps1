@@ -1,13 +1,15 @@
 # 组装 npm 包：把 release 版 anytools.exe 和 pdfium.dll 放进平台包，同步版本号；可选发布。
 #
 #   pwsh scripts/pack-npm.ps1                    # 只组装并检查包内容，产物在 target/npm/
-#   pwsh scripts/pack-npm.ps1 -Publish           # 组装后发布（需要已登录 npm）
+#   pwsh scripts/pack-npm.ps1 -Publish           # 组装后发布（需要已登录 npm，或在 CI 中通过 trusted publishing）
+#   pwsh scripts/pack-npm.ps1 -Stage             # 暂存发布（npm stage publish），之后用 npm stage approve 批准
 #   pwsh scripts/pack-npm.ps1 -Version 0.2.0     # 指定版本，默认取 Cargo 工作区版本
 #
 # 先执行：cargo build --release -p anytools-cli；pwsh scripts/fetch-pdfium.ps1
 param(
     [string]$Version = "",
-    [switch]$Publish
+    [switch]$Publish,
+    [switch]$Stage
 )
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
@@ -64,8 +66,19 @@ try {
     foreach ($name in @("anytools-win32-x64", "anytools")) {
         $dir = Join-Path $out $name
         npm pack $dir --dry-run 2>&1 | ForEach-Object { "$_" } | Select-String "name:|version:|package size|unpacked size|total files"
-        if ($Publish) {
-            npm publish $dir --access public
+        if ($Publish -or $Stage) {
+            $pkgName = (Get-Content (Join-Path $dir "package.json") -Raw | ConvertFrom-Json).name
+            # 已发布的版本跳过，重跑工作流不会失败
+            $existing = npm view "$pkgName@$Version" version 2>$null
+            if ($LASTEXITCODE -eq 0 -and "$existing".Trim() -eq $Version) {
+                Write-Host "$pkgName@$Version 已发布，跳过"
+                continue
+            }
+            if ($Stage) {
+                npm stage publish $dir --access public
+            } else {
+                npm publish $dir --access public
+            }
             if ($LASTEXITCODE -ne 0) { throw "发布 $name 失败" }
         }
     }
