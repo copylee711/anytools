@@ -99,7 +99,7 @@ fn targets() -> Vec<Target> {
         });
         out.push(Target {
             id: format!("vlm_{}", p.id),
-            name: format!("视觉大模型：{}", p.name),
+            name: format!("大模型：{}", p.name),
             key_url: p.key_url.to_owned(),
             note: p.note.to_owned(),
             fields,

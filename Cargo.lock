@@ -224,6 +224,7 @@ dependencies = [
  "anytools-output",
  "anytools-pdf",
  "anytools-qrcode",
+ "anytools-translate",
  "arboard",
  "chrono",
  "image",

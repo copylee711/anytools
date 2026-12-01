@@ -340,12 +340,12 @@ fn words_of(pg: &PageGlyphs, line: &RawLine, size: f32, inline: &[&Region]) -> V
             continue;
         }
         let gap = prev_x1.map(|x| g.bbox[0] - x).unwrap_or(0.0);
-        let new_word = words.is_empty() || pending_space || gap > size * 0.18;
+        let new_word = words.is_empty() || pending_space || gap > size * 0.11;
         if new_word {
             words.push(Word {
                 glyphs: vec![i],
                 formula: false,
-                space_before: !words.is_empty() && (pending_space || gap > size * 0.18),
+                space_before: !words.is_empty() && (pending_space || gap > size * 0.11),
             });
         } else if let Some(w) = words.last_mut() {
             w.glyphs.push(i);

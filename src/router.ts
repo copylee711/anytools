@@ -7,12 +7,10 @@ export interface NavItem {
   icon: string;
 }
 
-/** 左侧导航，顺序与 Umi-OCR 的功能页对应。 */
+/** 左侧导航。截图、批量图片、二维码合并在“图片识别”里切换。 */
 export const navItems: NavItem[] = [
-  { path: "/screenshot", label: "nav.screenshot", icon: "scan" },
-  { path: "/batch-ocr", label: "nav.batchOcr", icon: "images" },
+  { path: "/image", label: "nav.image", icon: "scan" },
   { path: "/batch-doc", label: "nav.batchDoc", icon: "document" },
-  { path: "/qrcode", label: "nav.qrcode", icon: "qrcode" },
   { path: "/translate", label: "nav.translate", icon: "translate" },
 ];
 
@@ -23,11 +21,13 @@ export const bottomNavItems: NavItem[] = [
 ];
 
 const routes: RouteRecordRaw[] = [
-  { path: "/", redirect: "/screenshot" },
-  { path: "/screenshot", component: () => import("./pages/ScreenshotOcr.vue") },
-  { path: "/batch-ocr", component: () => import("./pages/BatchOcr.vue") },
+  { path: "/", redirect: "/image/screenshot" },
+  { path: "/image/:mode?", component: () => import("./pages/ImageHub.vue") },
+  // 旧路径（快捷键截图后跳转等）
+  { path: "/screenshot", redirect: "/image/screenshot" },
+  { path: "/batch-ocr", redirect: "/image/batch" },
+  { path: "/qrcode", redirect: "/image/qrcode" },
   { path: "/batch-doc", component: () => import("./pages/BatchDoc.vue") },
-  { path: "/qrcode", component: () => import("./pages/QrCode.vue") },
   { path: "/translate", component: () => import("./pages/PdfTranslate.vue") },
   { path: "/ai", component: () => import("./pages/AiServices.vue") },
   { path: "/settings", component: () => import("./pages/Settings.vue") },

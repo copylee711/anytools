@@ -9,6 +9,7 @@ mod llm_cmds;
 mod online_cmds;
 mod secrets;
 mod settings;
+mod translate_cmds;
 mod vlm_cmds;
 
 use std::sync::Arc;
@@ -104,7 +105,7 @@ pub fn run() {
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "anytools=info,anytools_lib=info,warn".into()),
+                .unwrap_or_else(|_| "anytools=info,anytools_lib=info,warn,lopdf=error".into()),
         )
         .init();
 
@@ -136,6 +137,7 @@ pub fn run() {
             app.manage(commands::PdfState::default());
             app.manage(Arc::new(jobs::Jobs::default()));
             app.manage(capture::CaptureState::default());
+            app.manage(translate_cmds::LayoutState::default());
             // 注册已保存的全局快捷键
             let hk: hotkeys::Hotkeys = app
                 .state::<settings::SettingsState>()
@@ -180,6 +182,7 @@ pub fn run() {
             llm_cmds::llm_presets,
             llm_cmds::llm_models,
             llm_cmds::llm_test,
+            translate_cmds::translate_start,
             vlm_cmds::vlm_presets,
             vlm_cmds::vlm_test,
             vlm_cmds::review_image,

@@ -40,14 +40,16 @@ fn find_preset(id: &str) -> Result<Preset, String> {
         .ok_or_else(|| format!("未知的引擎：{id}"))
 }
 
-/// 该引擎的密钥字段。视觉大模型（`vlm_<服务>`）只有一个 `api_key`。
+/// 该引擎的密钥字段。大模型服务商实例（`vlm_<实例 id>`）只有一个 `api_key`。
 fn secret_fields(id: &str) -> Result<Vec<String>, String> {
-    if let Some(provider) = id.strip_prefix("vlm_") {
-        return anytools_engines::vlm::presets()
-            .iter()
-            .any(|p| p.id == provider)
+    if let Some(instance) = id.strip_prefix("vlm_") {
+        let ok = !instance.is_empty()
+            && instance
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+        return ok
             .then(|| vec!["api_key".to_owned()])
-            .ok_or_else(|| format!("未知的视觉大模型服务：{provider}"));
+            .ok_or_else(|| format!("无效的服务商：{instance}"));
     }
     Ok(find_preset(id)?
         .fields
@@ -62,8 +64,15 @@ fn secret_fields(id: &str) -> Result<Vec<String>, String> {
 pub async fn secret_status(engine: String) -> Result<BTreeMap<String, Option<String>>, String> {
     let fields = secret_fields(&engine)?;
     tauri::async_runtime::spawn_blocking(move || {
-        let fields: Vec<&str> = fields.iter().map(String::as_str).collect();
-        secrets::status(&engine, &fields)
+        // 环境变量（如 DEEPSEEK_API_KEY）也算已配置，与命令行一致
+        fields
+            .iter()
+            .map(|f| {
+                let tail = anytools_engines::credentials::lookup(&engine, f)
+                    .map(|(v, _)| anytools_engines::credentials::tail(&v));
+                (f.clone(), tail)
+            })
+            .collect::<BTreeMap<_, _>>()
     })
     .await
     .map_err(|e| e.to_string())

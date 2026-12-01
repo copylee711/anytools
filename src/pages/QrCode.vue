@@ -124,8 +124,10 @@ usePasteImage(
   <section class="page">
     <header class="page-head row">
       <div>
-        <h1>{{ t("qrcode.title") }}</h1>
-        <p>{{ t("qrcode.desc") }}</p>
+        <slot name="title">
+          <h1>{{ t("qrcode.title") }}</h1>
+          <p>{{ t("qrcode.desc") }}</p>
+        </slot>
       </div>
       <Segmented
         v-model="tab"

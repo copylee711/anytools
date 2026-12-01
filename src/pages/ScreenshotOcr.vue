@@ -107,8 +107,10 @@ function polygon(b: PageResult["blocks"][number]) {
   <section class="page">
     <header class="page-head row">
       <div>
-        <h1>{{ t("screenshot.title") }}</h1>
-        <p>{{ t("screenshot.desc") }}</p>
+        <slot name="title">
+          <h1>{{ t("screenshot.title") }}</h1>
+          <p>{{ t("screenshot.desc") }}</p>
+        </slot>
       </div>
       <div class="actions">
         <NSelect

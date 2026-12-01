@@ -19,7 +19,7 @@ pub fn llm_client(s: &LlmSettings, feature: &str) -> Result<LlmClient, String> {
     let label = match feature {
         llm::feature::REVIEW => "OCR 复核",
         llm::feature::OCR => "视觉大模型识别",
-        llm::feature::TRANSLATE => "PDF 翻译",
+        llm::feature::TRANSLATE => "文档翻译",
         llm::feature::TERMS => "术语提取",
         _ => feature,
     };
@@ -29,7 +29,8 @@ pub fn llm_client(s: &LlmSettings, feature: &str) -> Result<LlmClient, String> {
     if !p.enabled {
         return Err(format!("服务商 {} 已停用", p.display_name()));
     }
-    let key = secrets::get(&llm::secret_id(&p.id), "api_key");
+    let key =
+        anytools_engines::credentials::lookup(&llm::secret_id(&p.id), "api_key").map(|(v, _)| v);
     let needs_key = llm::preset(&p.preset).is_some_and(|x| x.needs_key);
     if needs_key && key.is_none() {
         return Err(format!(

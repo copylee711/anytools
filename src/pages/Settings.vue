@@ -5,8 +5,10 @@ import { isTauri } from "@tauri-apps/api/core";
 import { openPath } from "@tauri-apps/plugin-opener";
 import { NButton, NSelect, NSwitch } from "naive-ui";
 import { useI18n } from "vue-i18n";
+import { useRouter } from "vue-router";
 
 import { appInfo, type AppInfo } from "../api/app";
+import AppIcon from "../components/AppIcon.vue";
 import Group from "../components/ui/Group.vue";
 import Row from "../components/ui/Row.vue";
 import HotkeyInput from "../components/ui/HotkeyInput.vue";
@@ -46,6 +48,36 @@ onMounted(async () => {
   if (isTauri()) info.value = await appInfo();
 });
 
+const router = useRouter();
+
+/** 设置分组（左侧列表），记住上次打开的分组。 */
+const sections = [
+  { key: "general", icon: "settings" },
+  { key: "engine", icon: "chip" },
+  { key: "online", icon: "cloud" },
+  { key: "review", icon: "sparkle" },
+  { key: "capture", icon: "scan" },
+] as const;
+type SectionKey = (typeof sections)[number]["key"];
+const readSection = (): SectionKey => {
+  try {
+    const v = localStorage.getItem("settings.section");
+    if (sections.some((s) => s.key === v)) return v as SectionKey;
+  } catch {
+    /* 存储不可用时用默认分组 */
+  }
+  return "general";
+};
+const active = ref<SectionKey>(readSection());
+function select(k: SectionKey) {
+  active.value = k;
+  try {
+    localStorage.setItem("settings.section", k);
+  } catch {
+    /* 忽略 */
+  }
+}
+
 const models = ["pp-ocrv6-tiny", "pp-ocrv6-small", "pp-ocrv6-medium", "pp-ocrv5-mobile", "pp-ocrv5-server"];
 </script>
 
@@ -56,133 +88,208 @@ const models = ["pp-ocrv6-tiny", "pp-ocrv6-small", "pp-ocrv6-medium", "pp-ocrv5-
       <p>{{ t("settings.desc") }}</p>
     </header>
 
-    <div class="groups">
-      <Group :title="t('settings.engine')" :footer="t('settings.engineHint')">
-        <Row :label="t('settings.model')">
-          <NSelect
-            v-model:value="settings.s.engine.model"
-            size="small"
-            style="width: 220px"
-            :options="models.map((m) => ({ label: t(`model.${m}`), value: m }))"
-          />
-        </Row>
-        <Row :label="t('settings.device')" :hint="t('settings.deviceHint')">
-          <Segmented
-            v-model="settings.s.engine.device"
-            :options="[
-              { label: t('settings.devices.auto'), value: 'auto' },
-              { label: 'CPU', value: 'cpu' },
-              { label: 'DirectML', value: 'directml' },
-              { label: 'CUDA', value: 'cuda' },
-            ]"
-          />
-        </Row>
-        <Row :label="t('settings.workers')" :hint="t('settings.workersHint')">
-          <NSelect
-            v-model:value="settings.s.engine.workers"
-            size="small"
-            style="width: 120px"
-            :options="
-              [0, 1, 2, 3, 4].map((n) => ({ label: n === 0 ? t('settings.devices.auto') : String(n), value: n }))
-            "
-          />
-        </Row>
-        <Row :label="t('settings.textline')" :hint="t('settings.textlineHint')">
-          <NSwitch v-model:value="settings.s.engine.textlineOrientation" />
-        </Row>
-      </Group>
-
-      <OnlineEngines />
-
-      <VlmSettings />
-
-      <Group :title="t('settings.hotkeys')" :footer="t('settings.hotkeysHint')">
-        <Row
-          v-for="k in ['screenshot', 'paste', 'reScreenshot', 'qrScreenshot'] as const"
-          :key="k"
-          :label="t(`hotkey.names.${k}`)"
+    <div class="layout">
+      <nav class="sections">
+        <button
+          v-for="sec in sections"
+          :key="sec.key"
+          class="sec"
+          :class="{ active: active === sec.key }"
+          @click="select(sec.key)"
         >
-          <HotkeyInput v-model="settings.s.hotkeys[k]" />
-        </Row>
-      </Group>
+          <AppIcon :name="sec.icon" :size="17" />
+          <span>{{ t(`settings.sections.${sec.key}`) }}</span>
+        </button>
+        <button class="sec link" @click="router.push('/ai')">
+          <AppIcon name="sparkle" :size="17" />
+          <span>{{ t("nav.ai") }}</span>
+          <AppIcon name="chevron" :size="14" class="chev" />
+        </button>
+      </nav>
 
-      <Group :title="t('settings.screenshot')">
-        <Row :label="t('settings.copyResult')">
-          <NSwitch v-model:value="settings.s.screenshot.copy" />
-        </Row>
-        <Row :label="t('settings.popMain')">
-          <NSwitch v-model:value="settings.s.screenshot.popMainWindow" />
-        </Row>
-        <Row :label="t('settings.hideWindow')" :hint="t('settings.hideWindowHint')">
-          <NSwitch v-model:value="settings.s.screenshot.hideWindow" />
-        </Row>
-      </Group>
+      <div class="groups">
+        <template v-if="active === 'general'">
+          <Group :title="t('settings.appearance')">
+            <Row :label="t('settings.theme')">
+              <Segmented
+                v-model="settings.s.ui.theme"
+                :options="[
+                  { label: t('settings.themes.system'), value: 'system' },
+                  { label: t('settings.themes.light'), value: 'light' },
+                  { label: t('settings.themes.dark'), value: 'dark' },
+                ]"
+              />
+            </Row>
+            <Row :label="t('settings.language')">
+              <Segmented
+                v-model="settings.s.ui.language"
+                :options="[
+                  { label: t('settings.themes.system'), value: 'auto' },
+                  { label: '简体中文', value: 'zh-CN' },
+                  { label: 'English', value: 'en' },
+                ]"
+              />
+            </Row>
+          </Group>
+          <Group :title="t('update.group')" :footer="t('update.hint')">
+            <Row :label="t('settings.version')" :hint="updateStatus">
+              <span class="muted">{{ info?.version ?? "—" }}</span>
+              <NButton
+                size="small"
+                :loading="updater.status === 'checking'"
+                :disabled="updater.status === 'downloading'"
+                @click="manualCheck"
+              >
+                {{ t("update.check") }}
+              </NButton>
+            </Row>
+            <Row :label="t('update.auto')">
+              <NSwitch v-model:value="settings.s.update.autoCheck" />
+            </Row>
+            <Row
+              v-if="settings.s.update.ignoredVersion"
+              :label="t('update.ignored', { v: settings.s.update.ignoredVersion })"
+            >
+              <NButton size="small" quaternary @click="settings.s.update.ignoredVersion = ''">{{
+                t("update.unignore")
+              }}</NButton>
+            </Row>
+          </Group>
+          <Group :title="t('settings.storage')" :footer="t('settings.storageHint')">
+            <Row :label="t('settings.modelsDir')" :hint="info?.modelsDir">
+              <NButton size="small" :disabled="!info" @click="info && openPath(info.modelsDir)">
+                {{ t("task.reveal") }}
+              </NButton>
+            </Row>
+          </Group>
+        </template>
 
-      <Group :title="t('settings.appearance')">
-        <Row :label="t('settings.theme')">
-          <Segmented
-            v-model="settings.s.ui.theme"
-            :options="[
-              { label: t('settings.themes.system'), value: 'system' },
-              { label: t('settings.themes.light'), value: 'light' },
-              { label: t('settings.themes.dark'), value: 'dark' },
-            ]"
-          />
-        </Row>
-        <Row :label="t('settings.language')">
-          <Segmented
-            v-model="settings.s.ui.language"
-            :options="[
-              { label: t('settings.themes.system'), value: 'auto' },
-              { label: '简体中文', value: 'zh-CN' },
-              { label: 'English', value: 'en' },
-            ]"
-          />
-        </Row>
-      </Group>
+        <template v-else-if="active === 'engine'">
+          <Group :title="t('settings.engine')" :footer="t('settings.engineHint')">
+            <Row :label="t('settings.model')">
+              <NSelect
+                v-model:value="settings.s.engine.model"
+                size="small"
+                style="width: 220px"
+                :options="models.map((m) => ({ label: t(`model.${m}`), value: m }))"
+              />
+            </Row>
+            <Row :label="t('settings.device')" :hint="t('settings.deviceHint')">
+              <Segmented
+                v-model="settings.s.engine.device"
+                :options="[
+                  { label: t('settings.devices.auto'), value: 'auto' },
+                  { label: 'CPU', value: 'cpu' },
+                  { label: 'DirectML', value: 'directml' },
+                  { label: 'CUDA', value: 'cuda' },
+                ]"
+              />
+            </Row>
+            <Row :label="t('settings.workers')" :hint="t('settings.workersHint')">
+              <NSelect
+                v-model:value="settings.s.engine.workers"
+                size="small"
+                style="width: 120px"
+                :options="
+                  [0, 1, 2, 3, 4].map((n) => ({ label: n === 0 ? t('settings.devices.auto') : String(n), value: n }))
+                "
+              />
+            </Row>
+            <Row :label="t('settings.textline')" :hint="t('settings.textlineHint')">
+              <NSwitch v-model:value="settings.s.engine.textlineOrientation" />
+            </Row>
+          </Group>
+        </template>
 
-      <Group :title="t('settings.storage')" :footer="t('settings.storageHint')">
-        <Row :label="t('settings.modelsDir')" :hint="info?.modelsDir">
-          <NButton size="small" :disabled="!info" @click="info && openPath(info.modelsDir)">
-            {{ t("task.reveal") }}
-          </NButton>
-        </Row>
-      </Group>
+        <template v-else-if="active === 'online'">
+          <OnlineEngines />
+        </template>
 
-      <Group :title="t('update.group')" :footer="t('update.hint')">
-        <Row :label="t('settings.version')" :hint="updateStatus">
-          <span class="muted">{{ info?.version ?? "—" }}</span>
-          <NButton
-            size="small"
-            :loading="updater.status === 'checking'"
-            :disabled="updater.status === 'downloading'"
-            @click="manualCheck"
-          >
-            {{ t("update.check") }}
-          </NButton>
-        </Row>
-        <Row :label="t('update.auto')">
-          <NSwitch v-model:value="settings.s.update.autoCheck" />
-        </Row>
-        <Row
-          v-if="settings.s.update.ignoredVersion"
-          :label="t('update.ignored', { v: settings.s.update.ignoredVersion })"
-        >
-          <NButton size="small" quaternary @click="settings.s.update.ignoredVersion = ''">{{
-            t("update.unignore")
-          }}</NButton>
-        </Row>
-      </Group>
+        <template v-else-if="active === 'review'">
+          <VlmSettings />
+        </template>
+
+        <template v-else-if="active === 'capture'">
+          <Group :title="t('settings.hotkeys')" :footer="t('settings.hotkeysHint')">
+            <Row
+              v-for="k in ['screenshot', 'paste', 'reScreenshot', 'qrScreenshot'] as const"
+              :key="k"
+              :label="t(`hotkey.names.${k}`)"
+            >
+              <HotkeyInput v-model="settings.s.hotkeys[k]" />
+            </Row>
+          </Group>
+          <Group :title="t('settings.screenshot')">
+            <Row :label="t('settings.copyResult')">
+              <NSwitch v-model:value="settings.s.screenshot.copy" />
+            </Row>
+            <Row :label="t('settings.popMain')">
+              <NSwitch v-model:value="settings.s.screenshot.popMainWindow" />
+            </Row>
+            <Row :label="t('settings.hideWindow')" :hint="t('settings.hideWindowHint')">
+              <NSwitch v-model:value="settings.s.screenshot.hideWindow" />
+            </Row>
+          </Group>
+        </template>
+      </div>
     </div>
   </section>
 </template>
 
 <style scoped>
+.layout {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 190px minmax(0, 1fr);
+  gap: 20px;
+}
+.sections {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.sec {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--c-text);
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+.sec svg {
+  color: var(--c-text-2);
+}
+.sec:hover {
+  background: color-mix(in srgb, var(--c-text) 5%, transparent);
+}
+.sec.active {
+  background: var(--c-surface);
+  box-shadow: 0 0 0 1px var(--c-border);
+  font-weight: 600;
+}
+.sec.active svg {
+  color: var(--c-primary);
+}
+.sec.link {
+  margin-top: 10px;
+}
+.chev {
+  margin-left: auto;
+}
 .groups {
   display: flex;
   flex-direction: column;
   gap: 22px;
   max-width: 720px;
+  min-height: 0;
+  overflow: auto;
   padding-bottom: 12px;
 }
 .muted {

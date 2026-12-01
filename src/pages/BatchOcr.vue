@@ -74,8 +74,10 @@ const parserOptions = computed(() => PARSERS.map((p) => ({ label: t(`parser.${p}
   <section class="page">
     <header class="page-head row">
       <div>
-        <h1>{{ t("batchOcr.title") }}</h1>
-        <p>{{ t("batchOcr.desc") }}</p>
+        <slot name="title">
+          <h1>{{ t("batchOcr.title") }}</h1>
+          <p>{{ t("batchOcr.desc") }}</p>
+        </slot>
       </div>
       <div class="actions">
         <NButton v-if="task.files.length && !task.running" quaternary @click="task.files.splice(0)">

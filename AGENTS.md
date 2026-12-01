@@ -4,7 +4,7 @@
 
 ## 项目概述
 
-AnyTools：本地优先的 OCR 桌面应用。它用 Tauri 2 + Vue 3 重写 Umi-OCR，并新增三项能力：在线 OCR 引擎、视觉大模型（VLM）识别与并行复核、扫描件 PDF 加可搜索文本层（参考 OCRmyPDF）。
+AnyTools（原 AnyOCR）：本地优先的文档工具箱（OCR、PDF 文字层、PDF 翻译）。它用 Tauri 2 + Vue 3 重写 Umi-OCR，并新增三项能力：在线 OCR 引擎、视觉大模型（VLM）识别与并行复核、扫描件 PDF 加可搜索文本层（参考 OCRmyPDF）。
 
 - 开发计划与里程碑：[docs/PLAN.md](docs/PLAN.md)。开工前先看当前处于哪个里程碑。
 - 调研记录与外部 API 事实：[docs/RESEARCH.md](docs/RESEARCH.md)。
@@ -20,6 +20,7 @@ crates/
   anytools-engines    本地引擎（oar-ocr/ort）、PaddleOCR AI Studio、MinerU、VLM
   anytools-review     VLM 并行复核流水线
   anytools-pdf        pdfium 渲染、GlyphLess 文字层写入（lopdf）
+  anytools-translate  PDF 翻译：内容流解释、版面分析、公式保护、大模型翻译、排版与 CID 字体嵌入
   anytools-output     各种输出格式
   anytools-qrcode     二维码读写
   anytools-server     兼容 Umi-OCR 的 HTTP API（axum，默认 1224 端口）

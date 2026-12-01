@@ -520,6 +520,20 @@ pub fn translate_pdf(
         translator.translate_all(&texts, cancel, &|d, t| on_progress(Stage::Translate, d, t));
     check()?;
     let translate_ms = t_translate.elapsed().as_millis() as u64;
+    // 调试：ANYTOOLS_TRANSLATE_DEBUG=1 时输出每段原文与译文
+    if std::env::var_os("ANYTOOLS_TRANSLATE_DEBUG").is_some() {
+        for (i, &(w, k)) in paras_all.iter().enumerate() {
+            let p = &page_paras[w][k];
+            eprintln!(
+                "[p{} {:?} 公式 {}] {}\n  → {}",
+                p.page + 1,
+                p.kind,
+                p.formulas.len(),
+                p.text,
+                results[i].as_deref().unwrap_or("（失败）")
+            );
+        }
+    }
 
     // ---- 3. 排版 ----
     on_progress(Stage::Render, 0, 1);

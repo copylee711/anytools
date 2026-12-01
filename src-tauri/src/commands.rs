@@ -18,7 +18,7 @@ use crate::settings::SettingsState;
 pub struct PdfState(Mutex<Option<Arc<PdfTool>>>);
 
 impl PdfState {
-    fn get(&self) -> Result<Arc<PdfTool>, String> {
+    pub(crate) fn get(&self) -> Result<Arc<PdfTool>, String> {
         let mut g = self.0.lock().map_err(|_| "PDF 状态已损坏".to_string())?;
         if let Some(p) = g.as_ref() {
             return Ok(Arc::clone(p));

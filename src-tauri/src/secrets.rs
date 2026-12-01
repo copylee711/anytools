@@ -1,7 +1,7 @@
 //! 在线引擎的密钥保存在系统凭据管理器，与命令行 `anytools auth` 共用同一套条目，实现见
 //! `anytools_engines::credentials`。
 
-pub use anytools_engines::credentials::{get, set, status};
+pub use anytools_engines::credentials::{get, set};
 
 #[cfg(test)]
 mod tests {
@@ -15,7 +15,8 @@ mod tests {
             Some("abcd1234")
         );
         assert_eq!(
-            super::status("anytools_selftest", &["api_key"])["api_key"].as_deref(),
+            anytools_engines::credentials::status("anytools_selftest", &["api_key"])["api_key"]
+                .as_deref(),
             Some("1234")
         );
         super::set("anytools_selftest", "api_key", "").unwrap();

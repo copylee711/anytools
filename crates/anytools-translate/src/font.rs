@@ -90,6 +90,105 @@ fn parse_codespace(data: &[u8]) -> Option<Codespace> {
     (!out.is_empty()).then_some(Codespace(out))
 }
 
+/// 字形名 → 文字的后备表：`uniXXXX` / `uXXXX[XX]`、希腊字母（含 `Theta1` 这类带数字后缀的变体）、
+/// 常见数学符号名。只在 lopdf 的标准表查不到时使用。
+pub fn glyph_name_to_unicode(name: &str) -> Option<String> {
+    if let Some(h) = name.strip_prefix("uni").filter(|h| h.len() >= 4) {
+        let units: Vec<u16> = (0..h.len() / 4)
+            .filter_map(|i| u16::from_str_radix(&h[i * 4..i * 4 + 4], 16).ok())
+            .collect();
+        if !units.is_empty() {
+            return Some(String::from_utf16_lossy(&units));
+        }
+    }
+    if let Some(h) = name
+        .strip_prefix('u')
+        .filter(|h| (4..=6).contains(&h.len()))
+        && let Some(c) = u32::from_str_radix(h, 16).ok().and_then(char::from_u32)
+    {
+        return Some(c.to_string());
+    }
+    let base = name
+        .split('.')
+        .next()
+        .unwrap_or(name)
+        .trim_end_matches(|c: char| c.is_ascii_digit());
+    const GREEK: &[(&str, char)] = &[
+        ("alpha", 'α'),
+        ("beta", 'β'),
+        ("gamma", 'γ'),
+        ("delta", 'δ'),
+        ("epsilon", 'ε'),
+        ("zeta", 'ζ'),
+        ("eta", 'η'),
+        ("theta", 'θ'),
+        ("iota", 'ι'),
+        ("kappa", 'κ'),
+        ("lambda", 'λ'),
+        ("mu", 'μ'),
+        ("nu", 'ν'),
+        ("xi", 'ξ'),
+        ("omicron", 'ο'),
+        ("pi", 'π'),
+        ("rho", 'ρ'),
+        ("sigma", 'σ'),
+        ("tau", 'τ'),
+        ("upsilon", 'υ'),
+        ("phi", 'φ'),
+        ("chi", 'χ'),
+        ("psi", 'ψ'),
+        ("omega", 'ω'),
+        ("Alpha", 'Α'),
+        ("Beta", 'Β'),
+        ("Gamma", 'Γ'),
+        ("Delta", 'Δ'),
+        ("Epsilon", 'Ε'),
+        ("Zeta", 'Ζ'),
+        ("Eta", 'Η'),
+        ("Theta", 'Θ'),
+        ("Iota", 'Ι'),
+        ("Kappa", 'Κ'),
+        ("Lambda", 'Λ'),
+        ("Mu", 'Μ'),
+        ("Nu", 'Ν'),
+        ("Xi", 'Ξ'),
+        ("Omicron", 'Ο'),
+        ("Pi", 'Π'),
+        ("Rho", 'Ρ'),
+        ("Sigma", 'Σ'),
+        ("Tau", 'Τ'),
+        ("Upsilon", 'Υ'),
+        ("Phi", 'Φ'),
+        ("Chi", 'Χ'),
+        ("Psi", 'Ψ'),
+        ("Omega", 'Ω'),
+        ("infinity", '∞'),
+        ("partialdiff", '∂'),
+        ("summation", '∑'),
+        ("product", '∏'),
+        ("integral", '∫'),
+        ("radical", '√'),
+        ("lessequal", '≤'),
+        ("greaterequal", '≥'),
+        ("notequal", '≠'),
+        ("approxequal", '≈'),
+        ("plusminus", '±'),
+        ("multiply", '×'),
+        ("divide", '÷'),
+        ("minus", '−'),
+        ("element", '∈'),
+        ("arrowright", '→'),
+        ("arrowleft", '←'),
+        ("nabla", '∇'),
+        ("prime", '′'),
+        ("bullet", '•'),
+    ];
+    GREEK
+        .iter()
+        .find(|(n, _)| *n == base)
+        .map(|(_, c)| c.to_string())
+}
+
 fn hex_val(t: &str) -> Option<u32> {
     u32::from_str_radix(t, 16).ok()
 }
@@ -421,6 +520,26 @@ impl FontInfo {
                     .filter(|s| !s.is_empty() && s != "\u{fffd}")
             })
             .collect();
+        // /Differences 里 lopdf 不认识的字形名（如 MathType 的 /Theta1、/phi1）用自己的表补上
+        if let Some(Object::Dictionary(enc)) = get(doc, font, b"Encoding")
+            && let Some(diffs) = get(doc, enc, b"Differences").and_then(|o| o.as_array().ok())
+        {
+            let mut code = 0u32;
+            for o in diffs {
+                match deref(doc, o) {
+                    Object::Integer(i) => code = *i as u32,
+                    Object::Name(n) => {
+                        if let Some(slot) = self.simple_map.get_mut(code as usize)
+                            && slot.is_none()
+                        {
+                            *slot = glyph_name_to_unicode(&String::from_utf8_lossy(n));
+                        }
+                        code += 1;
+                    }
+                    _ => {}
+                }
+            }
+        }
     }
 
     fn parse_cid_widths(&mut self, doc: &Document, desc: &Dictionary) {
@@ -537,6 +656,15 @@ mod tests {
         ] {
             assert!(!is_math_font(n), "{n}");
         }
+    }
+
+    #[test]
+    fn glyph_name_fallback() {
+        assert_eq!(glyph_name_to_unicode("Theta1").as_deref(), Some("Θ"));
+        assert_eq!(glyph_name_to_unicode("phi1").as_deref(), Some("φ"));
+        assert_eq!(glyph_name_to_unicode("uni03B1").as_deref(), Some("α"));
+        assert_eq!(glyph_name_to_unicode("u1D400").as_deref(), Some("𝐀"));
+        assert_eq!(glyph_name_to_unicode("a50"), None);
     }
 
     #[test]

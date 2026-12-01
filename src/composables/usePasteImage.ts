@@ -3,7 +3,7 @@
 // 优先用 DOM `paste` 事件（与输入法无关，WebView 直接给出图片字节）；
 // 若浏览器没有派发 paste 事件（焦点不在可编辑元素时少数情况），按 `e.code === "KeyV"`
 // 兜底调用后端读取系统剪贴板。不用 `e.key`：中文输入法激活时它可能是 "Process"。
-import { onBeforeUnmount, onMounted } from "vue";
+import { onActivated, onBeforeUnmount, onDeactivated, onMounted } from "vue";
 
 function isEditable(el: EventTarget | null): boolean {
   const h = el as HTMLElement | null;
@@ -44,13 +44,18 @@ export function usePasteImage(
     }, 150);
   }
 
-  onMounted(() => {
+  // 页面在 KeepAlive 中隐藏时也要停止响应，避免几个模式同时识别
+  const on = () => {
     window.addEventListener("paste", onPaste);
     window.addEventListener("keydown", onKey);
-  });
-  onBeforeUnmount(() => {
+  };
+  const off = () => {
     window.removeEventListener("paste", onPaste);
     window.removeEventListener("keydown", onKey);
     if (fallback) clearTimeout(fallback);
-  });
+  };
+  onMounted(on);
+  onActivated(on);
+  onDeactivated(off);
+  onBeforeUnmount(off);
 }

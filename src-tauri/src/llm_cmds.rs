@@ -6,15 +6,14 @@ use anytools_engines::llm::{
 };
 use tauri::{AppHandle, Manager};
 
-use crate::secrets;
-
 #[tauri::command]
 pub fn llm_presets() -> Vec<LlmPreset> {
     llm::presets()
 }
 
 fn client(p: &ProviderConfig, model: &str) -> Result<LlmClient, String> {
-    let key = secrets::get(&llm::secret_id(&p.id), "api_key");
+    let key =
+        anytools_engines::credentials::lookup(&llm::secret_id(&p.id), "api_key").map(|(v, _)| v);
     let needs_key = llm::preset(&p.preset).is_some_and(|x| x.needs_key);
     if needs_key && key.is_none() {
         return Err("请先填写 API Key".into());
