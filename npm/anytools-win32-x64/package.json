@@ -1,0 +1,25 @@
+{
+  "name": "@copylee/anytools-win32-x64",
+  "version": "0.1.0",
+  "description": "anytools 的 Windows x64 预编译二进制（由 anytools 包自动选用，无需单独安装）。",
+  "homepage": "https://github.com/copylee711/anytools",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/copylee711/anytools.git"
+  },
+  "license": "MIT",
+  "os": [
+    "win32"
+  ],
+  "cpu": [
+    "x64"
+  ],
+  "files": [
+    "anytools.exe",
+    "pdfium.dll",
+    "THIRD_PARTY.md"
+  ],
+  "publishConfig": {
+    "access": "public"
+  }
+}

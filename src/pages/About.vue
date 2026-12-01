@@ -19,7 +19,7 @@ const credits = [
     <header class="hero">
       <img src="/logo.svg" alt="" />
       <div>
-        <h1>AnyOCR</h1>
+        <h1>AnyTools</h1>
         <p class="slogan">Recognize anything. Own your data.</p>
         <p>{{ t("about.desc") }}</p>
       </div>

@@ -4,7 +4,7 @@
 
 ## 项目概述
 
-AnyOCR：本地优先的 OCR 桌面应用。它用 Tauri 2 + Vue 3 重写 Umi-OCR，并新增三项能力：在线 OCR 引擎、视觉大模型（VLM）识别与并行复核、扫描件 PDF 加可搜索文本层（参考 OCRmyPDF）。
+AnyTools：本地优先的 OCR 桌面应用。它用 Tauri 2 + Vue 3 重写 Umi-OCR，并新增三项能力：在线 OCR 引擎、视觉大模型（VLM）识别与并行复核、扫描件 PDF 加可搜索文本层（参考 OCRmyPDF）。
 
 - 开发计划与里程碑：[docs/PLAN.md](docs/PLAN.md)。开工前先看当前处于哪个里程碑。
 - 调研记录与外部 API 事实：[docs/RESEARCH.md](docs/RESEARCH.md)。
@@ -16,14 +16,14 @@ AnyOCR：本地优先的 OCR 桌面应用。它用 Tauri 2 + Vue 3 重写 Umi-OC
 src/                Vue 3 + TypeScript 前端（Naive UI、Pinia、vue-i18n）
 src-tauri/          Tauri 2 应用壳：窗口、托盘、快捷键、截图遮罩、命令层
 crates/
-  anyocr-core       数据模型、Engine trait、任务调度、tbpu 排版解析、配置
-  anyocr-engines    本地引擎（oar-ocr/ort）、PaddleOCR AI Studio、MinerU、VLM
-  anyocr-review     VLM 并行复核流水线
-  anyocr-pdf        pdfium 渲染、GlyphLess 文字层写入（lopdf）
-  anyocr-output     各种输出格式
-  anyocr-qrcode     二维码读写
-  anyocr-server     兼容 Umi-OCR 的 HTTP API（axum，默认 1224 端口）
-  anyocr-cli        命令行
+  anytools-core       数据模型、Engine trait、任务调度、tbpu 排版解析、配置
+  anytools-engines    本地引擎（oar-ocr/ort）、PaddleOCR AI Studio、MinerU、VLM
+  anytools-review     VLM 并行复核流水线
+  anytools-pdf        pdfium 渲染、GlyphLess 文字层写入（lopdf）
+  anytools-output     各种输出格式
+  anytools-qrcode     二维码读写
+  anytools-server     兼容 Umi-OCR 的 HTTP API（axum，默认 1224 端口）
+  anytools-cli        命令行
 docs/               计划、调研、使用文档
 scripts/            验收、模型下载等脚本
 tests/fixtures/     可公开的小样张
@@ -34,29 +34,29 @@ tests/fixtures/     可公开的小样张
 ```powershell
 pwsh scripts/fetch-pdfium.ps1   # 首次：下载 PDFium 到 vendor/pdfium/（固定 chromium/8179）
 pnpm install                    # 安装前端依赖
-pnpm tauri dev                  # 启动桌面开发模式（Rust 包名 anyocr-desktop）
+pnpm tauri dev                  # 启动桌面开发模式（Rust 包名 anytools-desktop）
 pnpm tauri build                # 打包 NSIS 安装包
 cargo test --workspace          # Rust 测试
 cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all
 pnpm lint; pnpm typecheck; pnpm test; pnpm format
 
-# CLI（crates/anyocr-cli，二进制名 anyocr）
-cargo run --release -p anyocr-cli -- ocr a.png --parser multi_para --format json
-cargo run --release -p anyocr-cli -- bench book.pdf --pages 1-20 --device directml
-cargo run -p anyocr-cli -- mcp                      # stdio MCP 服务（智能体接入，见 docs/AGENTS-INTEGRATION.md）
+# CLI（crates/anytools-cli，二进制名 anytools）
+cargo run --release -p anytools-cli -- ocr a.png --parser multi_para --format json
+cargo run --release -p anytools-cli -- bench book.pdf --pages 1-20 --device directml
+cargo run -p anytools-cli -- mcp                      # stdio MCP 服务（智能体接入，见 docs/AGENTS-INTEGRATION.md）
 
 # 发布：见 docs/RELEASE.md（推送 v* 标签触发 release.yml；更新签名私钥不在仓库里）
-pwsh scripts/pack-npm.ps1          # 组装 npm 包（anyocr + @copylee/anyocr-win32-x64）
+pwsh scripts/pack-npm.ps1          # 组装 npm 包（@copylee/anytools + @copylee/anytools-win32-x64）
 ```
 
-- 模型首次使用时自动下载到 `%APPDATA%/anyocr/models`（桌面端为 Tauri 的 app_data_dir/models）。
+- 模型首次使用时自动下载到 `%APPDATA%/anytools/models`（桌面端为 Tauri 的 app_data_dir/models）。
 - `Cargo.toml` 中设置了 `[profile.dev.package."*"] opt-level = 3`，依赖在 debug 下也会优化，否则推理慢到无法使用。
 - 前端依赖是较新的大版本（pinia 4、vue-router 5、eslint 10、vite 8）。写代码前用 Context7 查当前 API。
 
 ## 架构约束
 
-1. **OCR 与输出解耦**：所有引擎统一产出 `anyocr-core` 的 `PageResult` / `TextBlock`（文字、四点框、置信度、来源）。输出格式和 PDF 文字层只依赖这个结构，不得直接依赖某个具体引擎。
+1. **OCR 与输出解耦**：所有引擎统一产出 `anytools-core` 的 `PageResult` / `TextBlock`（文字、四点框、置信度、来源）。输出格式和 PDF 文字层只依赖这个结构，不得直接依赖某个具体引擎。
 2. **核心逻辑不依赖 Tauri**：crates 中不引用 `tauri`。`src-tauri` 只做薄的命令和事件转发。CLI 和 HTTP 服务复用同一份核心逻辑。
 3. **前端不做重计算**：图像处理、OCR、PDF 读写都在 Rust 侧完成。前端通过 `invoke` 调用，通过事件接收进度。
 4. **长任务可取消、可暂停**：使用 tokio + `CancellationToken`；进度以事件节流推送（≤ 10 次/秒）。
@@ -73,7 +73,7 @@ pwsh scripts/pack-npm.ps1          # 组装 npm 包（anyocr + @copylee/anyocr-w
 
 ## 安全与隐私
 
-- **任何 API Key / Token 都不得写入仓库**，包括测试、示例、日志和快照。应用内的密钥存进系统凭据管理器（`keyring`）；开发测试和 CLI 从环境变量读取：`ANYOCR_<引擎ID>_<字段>`（如 `ANYOCR_BAIDU_API_KEY`，`anyocr engines` 会列出全部变量名），视觉大模型用 `ANYOCR_VLM_<服务>_API_KEY`（DeepSeek 也认 `DEEPSEEK_API_KEY`），以及兼容的 `ANYOCR_PADDLE_TOKEN`、`ANYOCR_MINERU_TOKEN`、`DEEPSEEK_API_KEY`。
+- **任何 API Key / Token 都不得写入仓库**，包括测试、示例、日志和快照。应用内的密钥存进系统凭据管理器（`keyring`）；开发测试和 CLI 从环境变量读取：`ANYTOOLS_<引擎ID>_<字段>`（如 `ANYTOOLS_BAIDU_API_KEY`，`anytools engines` 会列出全部变量名），视觉大模型用 `ANYTOOLS_VLM_<服务>_API_KEY`（DeepSeek 也认 `DEEPSEEK_API_KEY`），以及兼容的 `ANYTOOLS_PADDLE_TOKEN`、`ANYTOOLS_MINERU_TOKEN`、`DEEPSEEK_API_KEY`。
 - 日志中出现密钥时只保留末 4 位。
 - 用户的本地文件（如课本扫描件）只在本机验收时引用，不得复制进仓库或上传到 CI。
 - 在线引擎默认关闭；用户显式启用前，不得向外部发送图片。

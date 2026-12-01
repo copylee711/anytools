@@ -6,7 +6,7 @@
 思路同 Tesseract / OCRmyPDF 的 GlyphLessFont：所有 CID 都通过 CIDToGIDMap 映射到 1 号字形，
 文字内容只由 ToUnicode CMap 决定，因此字体极小（不足 1 KB），且对任何语言都适用。
 
-用法：uv run --with fonttools python -I scripts/gen-glyphless-font.py crates/anyocr-pdf/assets/glyphless.ttf
+用法：uv run --with fonttools python -I scripts/gen-glyphless-font.py crates/anytools-pdf/assets/glyphless.ttf
 """
 
 import sys

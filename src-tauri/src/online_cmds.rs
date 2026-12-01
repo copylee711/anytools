@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
-use anyocr_engines::online::{self, Preset, mineru};
+use anytools_engines::online::{self, Preset, mineru};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
 
@@ -43,7 +43,7 @@ fn find_preset(id: &str) -> Result<Preset, String> {
 /// 该引擎的密钥字段。视觉大模型（`vlm_<服务>`）只有一个 `api_key`。
 fn secret_fields(id: &str) -> Result<Vec<String>, String> {
     if let Some(provider) = id.strip_prefix("vlm_") {
-        return anyocr_engines::vlm::presets()
+        return anytools_engines::vlm::presets()
             .iter()
             .any(|p| p.id == provider)
             .then(|| vec!["api_key".to_owned()])

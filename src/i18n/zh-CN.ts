@@ -1,5 +1,5 @@
 export default {
-  app: { name: "AnyOCR", tagline: "本地优先的文字识别" },
+  app: { name: "AnyTools", tagline: "本地优先的文档工具箱" },
   nav: {
     screenshot: "截图识别",
     batchOcr: "批量图片",
@@ -99,8 +99,8 @@ export default {
     modes: { "skip-text": "跳过", force: "全部识别", redo: "重做" },
     modeHint: {
       "skip-text": "已有文字的页面保持原样，只识别扫描页。",
-      force: "所有页面都识别（AnyOCR 之前加的文本层会先移除）。",
-      redo: "移除 AnyOCR 之前加的文本层并重新识别；原生文字页仍跳过。",
+      force: "所有页面都识别（AnyTools 之前加的文本层会先移除）。",
+      redo: "移除 AnyTools 之前加的文本层并重新识别；原生文字页仍跳过。",
     },
     recognition: "识别",
     pages: "页码范围",
@@ -271,7 +271,7 @@ export default {
   },
   about: {
     title: "关于",
-    desc: "AnyOCR 使用 Tauri + Vue 重写 Umi-OCR，并加入在线引擎、视觉大模型复核与 PDF 文本层。",
+    desc: "AnyTools 使用 Tauri + Vue 重写 Umi-OCR，并加入在线引擎、视觉大模型复核与 PDF 文本层。",
     credits: "致谢",
   },
   window: { minimize: "最小化", maximize: "最大化", restore: "向下还原", close: "关闭" },

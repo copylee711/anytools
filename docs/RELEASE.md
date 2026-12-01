@@ -3,15 +3,15 @@
 ## 一次性准备
 
 1. **更新签名密钥**：已在本机生成，位于 `%USERPROFILE%\.tauri\`（不在仓库里）：
-   - `anyocr.key`：私钥。丢失后，已安装的版本将无法再接收更新，请另外备份。
-   - `anyocr.key.password`：私钥密码。
-   - `anyocr.key.pub`：公钥，已写入 `src-tauri/tauri.conf.json` 的 `plugins.updater.pubkey`。
+   - `anytools.key`：私钥。丢失后，已安装的版本将无法再接收更新，请另外备份。
+   - `anytools.key.password`：私钥密码。
+   - `anytools.key.pub`：公钥，已写入 `src-tauri/tauri.conf.json` 的 `plugins.updater.pubkey`。
 2. **在 GitHub 仓库里设置 Secrets**（Settings → Secrets and variables → Actions）。在仓库根目录用 `gh` 设置：
 
    ```powershell
-   Get-Content "$env:USERPROFILE\.tauri\anyocr.key" -Raw | gh secret set TAURI_SIGNING_PRIVATE_KEY
-   Get-Content "$env:USERPROFILE\.tauri\anyocr.key.password" -Raw | gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD
-   # 可选：在 CI 中自动发布 npm 包（npmjs.com → Access Tokens → Granular，授予 anyocr 与 @copylee 的发布权限）
+   Get-Content "$env:USERPROFILE\.tauri\anytools.key" -Raw | gh secret set TAURI_SIGNING_PRIVATE_KEY
+   Get-Content "$env:USERPROFILE\.tauri\anytools.key.password" -Raw | gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+   # 可选：在 CI 中自动发布 npm 包（npmjs.com → Access Tokens → Granular，授予 anytools 与 @copylee 的发布权限）
    gh secret set NPM_TOKEN
    ```
 
@@ -28,15 +28,15 @@
 
 3. `.github/workflows/release.yml` 会自动完成：
    - 构建 NSIS 安装包和签名的更新包，生成 `latest.json`，创建 GitHub Release；
-   - 构建命令行，上传 `anyocr-cli-<版本>-win-x64.zip`（含 `anyocr.exe`、`pdfium.dll`）；
-   - 如果配置了 `NPM_TOKEN`，发布 npm 包 `anyocr` 和 `@copylee/anyocr-win32-x64`。
+   - 构建命令行，上传 `anytools-cli-<版本>-win-x64.zip`（含 `anytools.exe`、`pdfium.dll`）；
+   - 如果配置了 `NPM_TOKEN`，发布 npm 包 `@copylee/anytools` 和 `@copylee/anytools-win32-x64`。
 
-已安装的应用启动时会读取 `https://github.com/copylee711/anyocr/releases/latest/download/latest.json`，发现新版本就弹窗提醒，用户可以一键更新。
+已安装的应用启动时会读取 `https://github.com/copylee711/anytools/releases/latest/download/latest.json`，发现新版本就弹窗提醒，用户可以一键更新。
 
 ## 本机手动发布 npm
 
 ```powershell
-cargo build --release -p anyocr-cli
+cargo build --release -p anytools-cli
 pwsh scripts/pack-npm.ps1             # 组装到 target/npm 并检查包内容
 pwsh scripts/pack-npm.ps1 -Publish    # 发布（需要已 npm login）
 ```

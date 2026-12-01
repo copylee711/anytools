@@ -1,6 +1,6 @@
-# AnyOCR 开发计划
+# AnyTools 开发计划
 
-AnyOCR 是一个本地优先的 OCR 桌面应用。它用 Tauri 2 + Vue 3 重写 [Umi-OCR](https://github.com/hiroi-sora/Umi-OCR)（MIT），复刻其全部功能，并在此基础上新增三项能力：
+AnyTools 是一个本地优先的 OCR 桌面应用。它用 Tauri 2 + Vue 3 重写 [Umi-OCR](https://github.com/hiroi-sora/Umi-OCR)（MIT），复刻其全部功能，并在此基础上新增三项能力：
 
 1. **在线 OCR 引擎**：PaddleOCR（AI Studio）、MinerU，以及可扩展的其他服务，API Key 由用户在设置页填写。
 2. **视觉大模型（VLM）**：既可以单独作为 OCR 引擎，也可以与 OCR 引擎并行运行，对识别结果做二次复核和修正，并尽量不拉长总用时。
@@ -22,16 +22,16 @@ AnyOCR 是一个本地优先的 OCR 桌面应用。它用 Tauri 2 + Vue 3 重写
 │ 命令层：把前端调用转发给 crates，把进度以事件推回前端      │
 └───────────────▲ Rust API ▼─────────────────────────┘
  crates/
-  anyocr-core     数据模型（TextBlock/PageResult）、Engine trait、任务调度、
+  anytools-core     数据模型（TextBlock/PageResult）、Engine trait、任务调度、
                   tbpu 排版解析（移植 Umi-OCR 的 gap_tree 等）、忽略区域、配置
-  anyocr-engines  local（oar-ocr + ort，PP-OCRv5/v6 ONNX）
+  anytools-engines  local（oar-ocr + ort，PP-OCRv5/v6 ONNX）
                   paddle_aistudio · mineru · vlm（OpenAI 兼容）
-  anyocr-review   VLM 并行复核流水线（调度、提示词、差异合并、防幻觉校验）
-  anyocr-pdf      pdfium 渲染/读取、GlyphLess 文字层写入（lopdf）、跳过已有文字页
-  anyocr-output   txt / txtPlain / txtIndividual / md / csv / jsonl / pdfLayered / pdfOneLayer
-  anyocr-qrcode   rxing 读写 + 预处理
-  anyocr-server   axum HTTP 服务（兼容 Umi-OCR /api/ocr /api/doc /api/qrcode）
-  anyocr-cli      命令行：Umi 兼容指令 + `anyocr pdf in.pdf out.pdf`（类 ocrmypdf）
+  anytools-review   VLM 并行复核流水线（调度、提示词、差异合并、防幻觉校验）
+  anytools-pdf      pdfium 渲染/读取、GlyphLess 文字层写入（lopdf）、跳过已有文字页
+  anytools-output   txt / txtPlain / txtIndividual / md / csv / jsonl / pdfLayered / pdfOneLayer
+  anytools-qrcode   rxing 读写 + 预处理
+  anytools-server   axum HTTP 服务（兼容 Umi-OCR /api/ocr /api/doc /api/qrcode）
+  anytools-cli      命令行：Umi 兼容指令 + `anytools pdf in.pdf out.pdf`（类 ocrmypdf）
 ```
 
 设计原则：
@@ -46,7 +46,7 @@ AnyOCR 是一个本地优先的 OCR 桌面应用。它用 Tauri 2 + Vue 3 重写
 ### 2.1 本地 OCR 引擎
 
 - 使用 `oar-ocr`（基于 ort）加载 PP-OCRv5 mobile 的检测和识别 ONNX 模型；可选文本行方向分类、文档方向分类。
-- 模型首次运行时下载到 `%APPDATA%/anyocr/models`，也可以随安装包附带一套中英文 mobile 模型（约 15 MB）。
+- 模型首次运行时下载到 `%APPDATA%/anytools/models`，也可以随安装包附带一套中英文 mobile 模型（约 15 MB）。
 - 执行后端：CPU 默认可用，可选 DirectML（覆盖任意 Windows GPU）和 CUDA（RTX 5060），在设置页切换。
 - 并发：页级并行，worker 数可配置；检测和识别共享 session。
 - 先做性能 spike：在 `常微分方程` 前 20 页上比较 CPU 和 DirectML 的速度与准确率，再决定默认配置。
@@ -118,7 +118,7 @@ AnyOCR 是一个本地优先的 OCR 桌面应用。它用 Tauri 2 + Vue 3 重写
 - **全局设置**：主题（明 / 暗 / 跟随系统）、界面与数据字体、缩放、语言（zh-CN、zh-TW、en、ja 起步）、桌面 / 开始菜单快捷方式、开机自启、启动时隐藏、窗口置顶、托盘、通知、日志级别、HTTP 服务（开关 / 主机 / 端口）、引擎管理。
 - **多标签页**：可增删的功能标签页、导航页、关于页（附 Umi-OCR 致谢与许可）。
 - **HTTP API**：兼容 Umi-OCR v2 的 `/api/ocr`、`/api/ocr/get_options`、`/api/doc/*`、`/api/qrcode`，默认端口 1224，现有脚本可以直接迁移。
-- **CLI**：兼容 `--screenshot --clipboard --path --qrcode_read --qrcode_create --clip --output --show --hide --quit`，未运行时自动拉起或转发给运行中的实例；另加 `anyocr pdf` 子命令。
+- **CLI**：兼容 `--screenshot --clipboard --path --qrcode_read --qrcode_create --clip --output --show --hide --quit`，未运行时自动拉起或转发给运行中的实例；另加 `anytools pdf` 子命令。
 - 与原版的差异：xps / epub / mobi / fb2 依赖 MuPDF（AGPL），不支持，会在文档中说明。
 
 ## 2.6 界面设计方向
@@ -137,8 +137,8 @@ AnyOCR 是一个本地优先的 OCR 桌面应用。它用 Tauri 2 + Vue 3 重写
 | 阶段                   | 内容                                                                                                                                                                   | 验收标准                                                                                   |
 | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
 | **M0 脚手架**          | Cargo workspace + crates 骨架；Tauri 2 + Vue 3 + TS + Vite + pnpm；Naive UI、Pinia、vue-i18n；ESLint/Prettier、rustfmt/clippy；GitHub Actions（Windows：test + build） | `pnpm tauri dev` 能打开空壳窗口；`cargo test` 通过；CI 绿                                  |
-| **M1 核心 + 本地引擎** | anyocr-core 数据模型；oar-ocr 接入；模型下载 / 管理；tbpu 解析器移植（附 Umi 用例对照测试）；`anyocr ocr <img>`                                                        | 测试图片识别正确；在 `常微分方程` 前 20 页上给出 CPU / DirectML 速度基准                   |
-| **M2 PDF 文本层**      | anyocr-pdf：渲染、GlyphLess 字体、文字层写入、skip / force / redo、页范围、密码；`anyocr pdf`                                                                          | 4 页和 7 页的扫描件生成可搜索 PDF；提取比对通过；体积增量 < 2%；`应坚刚 概率论` 被正确跳过 |
+| **M1 核心 + 本地引擎** | anytools-core 数据模型；oar-ocr 接入；模型下载 / 管理；tbpu 解析器移植（附 Umi 用例对照测试）；`anytools ocr <img>`                                                    | 测试图片识别正确；在 `常微分方程` 前 20 页上给出 CPU / DirectML 速度基准                   |
+| **M2 PDF 文本层**      | anytools-pdf：渲染、GlyphLess 字体、文字层写入、skip / force / redo、页范围、密码；`anytools pdf`                                                                      | 4 页和 7 页的扫描件生成可搜索 PDF；提取比对通过；体积增量 < 2%；`应坚刚 概率论` 被正确跳过 |
 | **M3 桌面主界面**      | 应用壳（标签页、主题、i18n、托盘、单实例、设置持久化）；批量文档页（含 PDF 文本层）；批量 OCR 页；全部输出格式                                                         | GUI 中完成整本 `常微分方程`（264 页）文本层，记录用时；输出格式与 Umi 样例一致             |
 | **M4 截图与二维码**    | 截图选区窗口、全局快捷键、粘贴识别、结果叠加预览；二维码页                                                                                                             | 快捷键截图 → 识别 → 复制全流程可用；二维码读写通过                                         |
 | **M5 在线引擎**        | 设置页 API Key（keyring）；PaddleOCR AI Studio、MinerU 适配；测试连接；Markdown 输出                                                                                   | 用用户的令牌跑通两份扫描件；MinerU 产出 Markdown（含公式）                                 |
@@ -149,12 +149,12 @@ AnyOCR 是一个本地优先的 OCR 桌面应用。它用 Tauri 2 + Vue 3 重写
 
 - [x] **M0 脚手架**（2026-11-25）：Cargo workspace（core / engines / pdf / cli + src-tauri）、Tauri 2 + Vue 3 + Naive UI + Pinia + vue-i18n、仿 iOS 冷色调外壳与 Logo/图标、ESLint/Prettier/Vitest、rustfmt/clippy、GitHub Actions。
   - 待验证：真实窗口中的“打开图片 → 识别”点击流程（命令与 CLI 共用同一代码路径，CLI 已实测）；CI 首次运行结果。
-- [x] **M1 核心 + 本地引擎**（2026-11-25）：统一数据模型；tbpu 全部 8 种排版解析的移植与 14 个单测；oar-ocr PP-OCRv6/v5 本地引擎（模型自动下载、SHA-256 校验、CPU/DirectML/CUDA）；PDFium 渲染；`anyocr ocr` / `anyocr bench`。基准见 [BENCHMARKS.md](BENCHMARKS.md)。
-- [x] **M2 PDF 文本层**（2026-11-25）：GlyphLessFont 文字层（自生成 640 字节字体；Identity-H + ToUnicode，含 BMP 以外字符）、lopdf 增量更新（原文件字节原样保留）、加密文档解密重写、skip-text / force / redo、`anyocr pdf … --verify`、`scripts/acceptance.ps1`。端到端坐标测试覆盖 0/90/180/270 旋转、CropBox 偏移、非零原点 MediaBox、倾斜文字。
+- [x] **M1 核心 + 本地引擎**（2026-11-25）：统一数据模型；tbpu 全部 8 种排版解析的移植与 14 个单测；oar-ocr PP-OCRv6/v5 本地引擎（模型自动下载、SHA-256 校验、CPU/DirectML/CUDA）；PDFium 渲染；`anytools ocr` / `anytools bench`。基准见 [BENCHMARKS.md](BENCHMARKS.md)。
+- [x] **M2 PDF 文本层**（2026-11-25）：GlyphLessFont 文字层（自生成 640 字节字体；Identity-H + ToUnicode，含 BMP 以外字符）、lopdf 增量更新（原文件字节原样保留）、加密文档解密重写、skip-text / force / redo、`anytools pdf … --verify`、`scripts/acceptance.ps1`。端到端坐标测试覆盖 0/90/180/270 旋转、CropBox 偏移、非零原点 MediaBox、倾斜文字。
   - 发现并修复：空轮廓字形会导致 PDFium（Chrome / Edge）丢弃倾斜行的文字，字形改为不可见的整格矩形轮廓。
   - 后续：PDF/A 输出、纠偏 / 旋转页检测（文档方向分类模型已可用，待接入）、单层纯文字 PDF（pdfOneLayer）放到 M3 输出格式中实现。
 - [x] **M3 桌面主界面（主体）**（2026-11-25）：
-  - `anyocr-output`：txt / 纯文本 / 单独 txt / md / csv / jsonl，规则与 Umi-OCR 一致。
+  - `anytools-output`：txt / 纯文本 / 单独 txt / md / csv / jsonl，规则与 Umi-OCR 一致。
   - 设置持久化（自动保存）、本地引擎池、批量任务（文档、图片）及 `job` 事件、取消。
   - 文档 / PDF 页、批量图片页、设置页；主题（跟随系统 / 浅色 / 深色）与语言切换；托盘与单实例。
   - 任务流水线集成测试（使用假引擎）。
@@ -167,10 +167,10 @@ AnyOCR 是一个本地优先的 OCR 桌面应用。它用 Tauri 2 + Vue 3 重写
   - 遮罩窗口：框选、选区外暗化、尺寸提示，Esc 或右键取消。
   - 粘贴识别、重复上次截图；识别后自动复制、弹出主窗口、截图前隐藏主窗口（均可设置）。
   - 全局快捷键：可录制，默认 F4 截图；注册失败会提示。
-  - `anyocr-qrcode`：rxing 多码识别，预处理含中值滤波、锐度、对比度、阈值；生成支持 10 种码制、尺寸、静区和纠错等级，一维码自动保证静区。
+  - `anytools-qrcode`：rxing 多码识别，预处理含中值滤波、锐度、对比度、阈值；生成支持 10 种码制、尺寸、静区和纠错等级，一维码自动保证静区。
   - 二维码页支持截图、粘贴、打开图片识别，以及生成后保存。
 - [x] **M5 在线引擎**（2026-11-26，桌面端待用户实机确认）：
-  - `anyocr-engines::online`：8 个逐页引擎（PaddleOCR AI Studio、百度、腾讯 TC3 签名、有道 v3 签名、Google Vision、Azure Read 4.0、OCR.space、Mistral OCR）和 MinerU 文档转 Markdown。HTTP 用 ureq，错误统一归类为 `EngineError`。
+  - `anytools-engines::online`：8 个逐页引擎（PaddleOCR AI Studio、百度、腾讯 TC3 签名、有道 v3 签名、Google Vision、Azure Read 4.0、OCR.space、Mistral OCR）和 MinerU 文档转 Markdown。HTTP 用 ureq，错误统一归类为 `EngineError`。
   - `ChainEngine` 实现 fallback 链：缺密钥、鉴权失败、额度用完的引擎在本任务里不再尝试；超时、限流、网络错误只换下一个引擎重试当前页；每页记录实际使用的引擎。
   - 实测（用户令牌，2026-11-26）：
     - PaddleOCR 当天不再排队，单张约 3 s。4 页扫描件以 4 并发处理 5.2 s，字数一致率 100%，搜索抽样 10/12；7 页扫描件搜索抽样 21/21。
@@ -180,16 +180,16 @@ AnyOCR 是一个本地优先的 OCR 桌面应用。它用 Tauri 2 + Vue 3 重写
     - 密钥存进 Windows 凭据管理器（keyring），设置文件里只放模型、地域等非密钥字段。
     - 设置页新增“识别引擎顺序”（排序、增删、超时、并发）和“在线服务”卡片（密钥、参数、获取 API Key、测试连接，测试用内置样张）。
     - 截图、批量、PDF 都走引擎链。文档页新增“MinerU 转 Markdown”模式，显示排队和解析进度。
-  - CLI：`--engine paddle_aistudio,local` 组成 fallback 链，密钥从环境变量 `ANYOCR_<ID>_<FIELD>` 读取。`anyocr engines` 列出全部引擎与变量名；`anyocr md` 调用 MinerU。
+  - CLI：`--engine paddle_aistudio,local` 组成 fallback 链，密钥从环境变量 `ANYTOOLS_<ID>_<FIELD>` 读取。`anytools engines` 列出全部引擎与变量名；`anytools md` 调用 MinerU。
   - 未做，挪到后续：阿里云、讯飞（签名复杂且没有密钥可测）；用 MinerU 的块级坐标生成文字层（精度为块级，暂不做）。
   - 开发体验：dev 配置去掉依赖的调试信息，`target` 目录明显变小。需要时用 `cargo clean` 清理（2026-11-26 清掉 29.7 GB）。
 - [x] **M6 视觉大模型**（2026-11-26，桌面端待用户实机确认）：
-  - `anyocr-engines::vlm`：
+  - `anytools-engines::vlm`：
     - OpenAI 兼容客户端，预设 DeepSeek、通义千问 VL、硅基流动、智谱、火山方舟、OpenAI、Gemini、Ollama、自定义。
     - 模式 A：`VlmEngine`，本地检测行框后由 VLM 转写。
     - 模式 B：`VlmReviewer`，只返回需要修改的行。
   - **关键发现**：`deepseek-flash` 默认先思考，一页复核要 12~40 s。传 `thinking: {type: disabled}` 后约 1~3 s，改正结果相同，所以预设默认关闭思考。
-  - `anyocr-core::review`：
+  - `anytools-core::review`：
     - `ReviewPool`：复核线程与后续页的 OCR 并行；OCR 全部完成后最多再等 `grace`，超时的页保留原结果。
     - 防幻觉校验（`Guard`），以下修改会被拒绝：
       - 编辑距离超过阈值；
@@ -204,7 +204,7 @@ AnyOCR 是一个本地优先的 OCR 桌面应用。它用 Tauri 2 + Vue 3 重写
     - 文档和批量任务的列表显示“复核修正 N 处”，并在输出旁生成 `.review.jsonl`。
     - 截图页先显示 OCR 结果，复核后就地更新。修正的行绿色高亮，悬停显示原文，可撤销。剪贴板内容没变时，自动换成修正后的文本。
   - CLI：
-    - `anyocr pdf --review deepseek [--review-grace 10 --review-concurrency 4 --review-low-conf 0.9 --review-log x.jsonl]`。
+    - `anytools pdf --review deepseek [--review-grace 10 --review-concurrency 4 --review-low-conf 0.9 --review-log x.jsonl]`。
     - `--engine vlm_deepseek` 用 VLM 识别。
   - 验收（7 页《光的等厚干涉》，本机 DirectML）：
     - 用时：仅 OCR 3.6~4.2 s，开启复核 6.9~7.5 s。尾部等待约 4 s，满足“≤ 仅 OCR + 10 s”。7 页全部按时复核，字数一致率 100%。
@@ -214,21 +214,21 @@ AnyOCR 是一个本地优先的 OCR 桌面应用。它用 Tauri 2 + Vue 3 重写
     - 模式 A：2 页用时 9.6 s（逐页串行），适合少量高要求页面。
   - 未做：截图结果的差异逐字高亮（目前按行高亮）；只送低置信度行裁剪图的复核方式。
 - [x] **Agent 集成**（2026-11-26，用户尚未在自己的 Claude Code / Codex 中实测）：
-  - `anyocr mcp`：基于 rmcp 3 的 stdio MCP 服务，提供 5 个工具：
+  - `anytools mcp`：基于 rmcp 3 的 stdio MCP 服务，提供 5 个工具：
     - `ocr_image`：识别图片。
     - `ocr_pdf`：按页读取。有文字层的页直接提取，扫描页现场 OCR；单次最多 30 页，并按 `max_chars` 在页边界截断。
     - `search_pdf`：搜索时忽略空白和大小写，并说明哪些扫描页尚未识别。
     - `make_searchable_pdf`：后台任务，立即返回任务编号。
     - `job_status`：查询进度，给出预计剩余时间。
-  - 扫描页文字缓存在 `%LOCALAPPDATA%\anyocr\pages\`，以路径、大小、修改时间为键；输出的 `.ocr.pdf` 也记一份。
-  - `integrations/claude-plugin`：Claude Code 插件，含 `.mcp.json`、`skills/anyocr/SKILL.md`（何时使用，以及“先搜索定位、再按页读取”的流程）和图标。仓库根目录的 `.claude-plugin/marketplace.json` 让仓库本身可以作为插件市场添加。`claude plugin validate` 通过。
+  - 扫描页文字缓存在 `%LOCALAPPDATA%\anytools\pages\`，以路径、大小、修改时间为键；输出的 `.ocr.pdf` 也记一份。
+  - `integrations/claude-plugin`：Claude Code 插件，含 `.mcp.json`、`skills/anytools/SKILL.md`（何时使用，以及“先搜索定位、再按页读取”的流程）和图标。仓库根目录的 `.claude-plugin/marketplace.json` 让仓库本身可以作为插件市场添加。`claude plugin validate` 通过。
   - 接入文档：`docs/AGENTS-INTEGRATION.md`，覆盖 Claude Code、Codex 和其他 MCP 客户端。
   - 验收（用最小 MCP 客户端走 JSON-RPC stdio 完整流程，《常微分方程》264 页扫描件）：
     1. 首次 `search_pdf` 正确提示“264 页尚未识别”。
     2. `make_searchable_pdf` 在后台用 358 s 识别完全书，失败 0 页。
     3. 再搜“朗斯基行列式”，0.1 s 命中 17 处，首处在第 86 页。
     4. `ocr_pdf` 读取第 86 页，原文正确。再次读取命中缓存，用时 0.0 s。
-  - 待做：发布阶段做 npm 包装（`npx anyocr-mcp`，按平台提供预编译二进制并带上 pdfium.dll）；在用户真实的 Claude Code / Codex 中试用。
+  - 待做：发布阶段做 npm 包装（`npx @copylee/anytools-mcp`，按平台提供预编译二进制并带上 pdfium.dll）；在用户真实的 Claude Code / Codex 中试用。
 - [x] **检查更新与发布流程**（2026-11-26，用户提出）：
   - Tauri updater 插件读取 `releases/latest/download/latest.json`，更新包用 minisign 签名校验。私钥在本机 `%USERPROFILE%\.tauri\`，不进仓库。
   - 设置页“更新”：显示当前版本，可手动检查，可开关“启动时自动检查”，可取消忽略。
@@ -236,29 +236,29 @@ AnyOCR 是一个本地优先的 OCR 桌面应用。它用 Tauri 2 + Vue 3 重写
   - `release.yml`：推送 `v*` 标签后先检查三处版本号与标签一致，再用 tauri-action 发布安装包、更新包和 `latest.json`，上传命令行压缩包；配置了 `NPM_TOKEN` 时同时发布 npm 包。
   - CI 构建用 `tauri.nosign.conf.json` 关闭更新包，避免因缺少私钥失败。
   - npm 分发：
-    - `anyocr` 是 JS 启动器，`@copylee/anyocr-win32-x64` 带 `anyocr.exe` 和 `pdfium.dll`（16 MB）。
-    - 在干净目录从 tarball 安装后，`npx anyocr ocr` 和 `npx anyocr mcp`（stdio 干净，握手与调用正常）都已验证。
+    - `@copylee/anytools` 是 JS 启动器，`@copylee/anytools-win32-x64` 带 `anytools.exe` 和 `pdfium.dll`（16 MB）。
+    - 在干净目录从 tarball 安装后，`npx @copylee/anytools ocr` 和 `npx @copylee/anytools mcp`（stdio 干净，握手与调用正常）都已验证。
   - 2026-11-26 发布 v0.1.1：用户同意后设置了签名 Secrets，release.yml 首次运行成功，产出安装包、`.sig`、`latest.json` 和命令行压缩包。npm 0.1.1 已在本机发布，CI 未配置 NPM_TOKEN，跳过了 npm 步骤。
 - [x] **命令行凭据配置**（2026-11-26，用户提出）：
-  - `anyocr auth`：交互式选择引擎，显示获取 Key 的链接；密钥用 rpassword 隐藏输入，存入系统凭据管理器，配置后可测试连接。另有 `list` / `set` / `remove` / `test` 子命令。非交互终端（如智能体的工具调用）直接拒绝，并提示用户自己运行。
-  - 凭据读写移到 `anyocr_engines::credentials`，桌面端与命令行共用同一套条目。实测命令行能直接读到在桌面应用里配置的 PaddleOCR 令牌。取值顺序为环境变量优先，其次凭据管理器。
+  - `anytools auth`：交互式选择引擎，显示获取 Key 的链接；密钥用 rpassword 隐藏输入，存入系统凭据管理器，配置后可测试连接。另有 `list` / `set` / `remove` / `test` 子命令。非交互终端（如智能体的工具调用）直接拒绝，并提示用户自己运行。
+  - 凭据读写移到 `anytools_engines::credentials`，桌面端与命令行共用同一套条目。实测命令行能直接读到在桌面应用里配置的 PaddleOCR 令牌。取值顺序为环境变量优先，其次凭据管理器。
   - MCP：新增 `engine_status`（不返回密钥内容）；`ocr_image` / `ocr_pdf` 新增 `engine` 参数。缺少凭据时，错误信息会引导智能体让用户去终端配置，而不是在对话里索要。Skill 写明禁止让用户在对话中粘贴密钥。
 - [ ] M7 ← 下一步
 
 ### 新增里程碑：Agent 集成（用户 2026-11-25 提出，排在 M3 之后，可按需提前）
 
-| 内容                                                                                                                                                                                                                                   | 验收标准                                                                    |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| `anyocr mcp`：stdio MCP 服务（Rust `rmcp`），工具 `ocr_image`、`ocr_pdf`（页范围，返回带 `<!-- page N -->` 标记的文本 / Markdown）、`make_searchable_pdf`、`search_pdf`（关键词 → 页码与上下文）；大结果分页返回，避免撑爆智能体上下文 | Claude Code 与 Codex 配置后能调用，在《常微分方程》中按关键词定位并读取原文 |
-| `SKILL.md` + Claude Code 插件清单：说明何时使用（扫描件、图片、无文字层 PDF）、推荐流程（先 search 定位页码，再按页取文本）                                                                                                            | 智能体在遇到扫描件时会主动调用                                              |
-| 分发：GitHub Release 提供 exe；发布阶段再做 npm 包装（按平台的预编译二进制，`npx anyocr-mcp` 一键安装）                                                                                                                                | 干净环境一条命令完成安装与配置                                              |
+| 内容                                                                                                                                                                                                                                     | 验收标准                                                                    |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| `anytools mcp`：stdio MCP 服务（Rust `rmcp`），工具 `ocr_image`、`ocr_pdf`（页范围，返回带 `<!-- page N -->` 标记的文本 / Markdown）、`make_searchable_pdf`、`search_pdf`（关键词 → 页码与上下文）；大结果分页返回，避免撑爆智能体上下文 | Claude Code 与 Codex 配置后能调用，在《常微分方程》中按关键词定位并读取原文 |
+| `SKILL.md` + Claude Code 插件清单：说明何时使用（扫描件、图片、无文字层 PDF）、推荐流程（先 search 定位页码，再按页取文本）                                                                                                              | 智能体在遇到扫描件时会主动调用                                              |
+| 分发：GitHub Release 提供 exe；发布阶段再做 npm 包装（按平台的预编译二进制，`npx @copylee/anytools-mcp` 一键安装）                                                                                                                       | 干净环境一条命令完成安装与配置                                              |
 
 ## 4. 测试与验收
 
 - 单元测试：tbpu 解析器（用 Umi-OCR 行为构造的固定输入 / 输出）、坐标变换、GlyphLess 字体与 ToUnicode 生成、差异合并与防幻觉规则。
 - 集成测试：`tests/fixtures` 放少量可公开的小样张（自制渲染图片和小 PDF）；用户的课本扫描件只在本机验收时引用，**不进仓库**。
 - 验收脚本：`scripts/acceptance.ps1` 依次跑 4 页、7 页、264 页三档，输出用时、页数、可搜索率、复核修改数，写成 Markdown 报告。
-- 在线服务和 VLM 的测试只在显式设置环境变量时运行，默认跳过。环境变量：`ANYOCR_PADDLE_TOKEN`、`ANYOCR_MINERU_TOKEN`、`DEEPSEEK_API_KEY`。
+- 在线服务和 VLM 的测试只在显式设置环境变量时运行，默认跳过。环境变量：`ANYTOOLS_PADDLE_TOKEN`、`ANYTOOLS_MINERU_TOKEN`、`DEEPSEEK_API_KEY`。
 
 ## 5. 风险与对策
 
@@ -273,5 +273,5 @@ AnyOCR 是一个本地优先的 OCR 桌面应用。它用 Tauri 2 + Vue 3 重写
 
 ## 6. 仓库与提交约定
 
-- 本仓库 `copylee711/anyocr` 是 Umi-OCR 的重写版：不直接 fork 原仓库代码（技术栈不同），在 `NOTICE` 与关于页保留 Umi-OCR 的 MIT 版权声明。移植算法（如 tbpu）时，在文件头注明来源。
+- 本仓库 `copylee711/anytools` 是 Umi-OCR 的重写版：不直接 fork 原仓库代码（技术栈不同），在 `NOTICE` 与关于页保留 Umi-OCR 的 MIT 版权声明。移植算法（如 tbpu）时，在文件头注明来源。
 - 每完成一个可运行的步骤就提交并推送到 `main`；提交信息用中文、Conventional Commits 前缀（`feat:` / `fix:` / `docs:` …）；作者只署用户本人。

@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-use anyocr_engines::{Device, LocalModel};
+use anytools_engines::{Device, LocalModel};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 

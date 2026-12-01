@@ -1,10 +1,10 @@
 {
-  "name": "anyocr",
+  "name": "anytools",
   "owner": { "name": "copylee711" },
-  "description": "AnyOCR 的 Claude Code 插件：本地 OCR 与扫描件 PDF 读取、搜索。",
+  "description": "AnyTools 的 Claude Code 插件：本地 OCR 与扫描件 PDF 读取、搜索。",
   "plugins": [
     {
-      "name": "anyocr",
+      "name": "anytools",
       "source": "./integrations/claude-plugin",
       "description": "本地 OCR：识别图片、读取与搜索扫描件 PDF、为扫描件添加可搜索文字层。"
     }

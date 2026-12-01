@@ -2,9 +2,9 @@
 
 use std::sync::{Arc, Mutex};
 
-use anyocr_core::PageResult;
-use anyocr_core::tbpu::Parser;
-use anyocr_pdf::PdfTool;
+use anytools_core::PageResult;
+use anytools_core::tbpu::Parser;
+use anytools_pdf::PdfTool;
 use serde::Serialize;
 use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -104,7 +104,7 @@ fn emitter(app: &AppHandle) -> jobs::Emit {
 }
 
 /// 在任务线程中加载引擎（首次可能需要下载模型），失败时以 `JobDone` 事件报告。
-fn load_engines(app: &AppHandle, job: u64) -> Option<Vec<Arc<dyn anyocr_core::OcrEngine>>> {
+fn load_engines(app: &AppHandle, job: u64) -> Option<Vec<Arc<dyn anytools_core::OcrEngine>>> {
     let st = app.state::<SettingsState>();
     match app
         .state::<EngineState>()
@@ -127,7 +127,7 @@ fn load_engines(app: &AppHandle, job: u64) -> Option<Vec<Arc<dyn anyocr_core::Oc
 }
 
 /// 读取复核设置；开启了复核但无法构造（如缺密钥）时以 `JobDone` 报错并返回 `None`。
-fn load_review(app: &AppHandle, job: u64) -> Option<Option<anyocr_core::review::ReviewSetup>> {
+fn load_review(app: &AppHandle, job: u64) -> Option<Option<anytools_core::review::ReviewSetup>> {
     match crate::engines::review_setup(&app.state::<SettingsState>().vlm()) {
         Ok(r) => Some(r),
         Err(e) => {
@@ -263,13 +263,13 @@ pub fn apply_hotkeys(app: AppHandle, hotkeys: Hotkeys) -> Vec<HotkeyError> {
 #[tauri::command]
 pub async fn qr_read_file(
     path: String,
-    preprocess: anyocr_qrcode::Preprocess,
-) -> Result<Vec<anyocr_qrcode::Code>, String> {
+    preprocess: anytools_qrcode::Preprocess,
+) -> Result<Vec<anytools_qrcode::Code>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let img = image::open(&path)
             .map_err(|e| format!("无法打开图片：{e}"))?
             .to_rgb8();
-        anyocr_qrcode::read(&img, &preprocess).map_err(|e| e.to_string())
+        anytools_qrcode::read(&img, &preprocess).map_err(|e| e.to_string())
     })
     .await
     .map_err(|e| e.to_string())?
@@ -280,12 +280,12 @@ pub async fn qr_read_file(
 pub async fn qr_write(
     app: AppHandle,
     text: String,
-    options: anyocr_qrcode::WriteOptions,
+    options: anytools_qrcode::WriteOptions,
     path: Option<String>,
 ) -> Result<String, String> {
     let cache = app.path().app_cache_dir().map_err(|e| e.to_string())?;
     tauri::async_runtime::spawn_blocking(move || {
-        let img = anyocr_qrcode::write(&text, &options).map_err(|e| e.to_string())?;
+        let img = anytools_qrcode::write(&text, &options).map_err(|e| e.to_string())?;
         let out = match path {
             Some(p) if !p.is_empty() => std::path::PathBuf::from(p),
             _ => {

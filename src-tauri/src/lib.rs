@@ -1,4 +1,4 @@
-//! AnyOCR 桌面应用壳：窗口、插件、命令转发。业务逻辑都在 `crates/` 中。
+//! AnyTools 桌面应用壳：窗口、插件、命令转发。业务逻辑都在 `crates/` 中。
 
 mod capture;
 mod commands;
@@ -22,6 +22,21 @@ fn show_main(app: &tauri::AppHandle) {
         let _ = w.unminimize();
         let _ = w.show();
         let _ = w.set_focus();
+    }
+}
+
+/// 改名前（AnyOCR，标识符 `com.anyocr.app`）的设置与模型目录：新目录不存在时整体改名迁移，
+/// 避免用户重新下载模型、重新配置。
+fn migrate_legacy_dirs(dirs: &[&std::path::Path]) {
+    for dir in dirs {
+        let Some(parent) = dir.parent() else { continue };
+        let old = parent.join("com.anyocr.app");
+        if !dir.exists() && old.is_dir() {
+            match std::fs::rename(&old, dir) {
+                Ok(()) => tracing::info!("已迁移旧数据目录 {} → {}", old.display(), dir.display()),
+                Err(e) => tracing::warn!("迁移旧数据目录失败：{e}"),
+            }
+        }
     }
 }
 
@@ -55,10 +70,10 @@ fn fit_main_window(app: &tauri::App) {
 
 fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
     let show = MenuItem::with_id(app, "show", "显示主窗口", true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "quit", "退出 AnyOCR", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "退出 AnyTools", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&show, &quit])?;
     let mut tray = TrayIconBuilder::with_id("main")
-        .tooltip("AnyOCR")
+        .tooltip("AnyTools")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, e| match e.id.as_ref() {
@@ -88,7 +103,7 @@ pub fn run() {
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "anyocr=info,anyocr_lib=info,warn".into()),
+                .unwrap_or_else(|_| "anytools=info,anytools_lib=info,warn".into()),
         )
         .init();
 
@@ -105,15 +120,16 @@ pub fn run() {
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .setup(|app| {
             // 安装包中 pdfium.dll 位于资源目录
-            if std::env::var_os("ANYOCR_PDFIUM_DIR").is_none()
+            if std::env::var_os("ANYTOOLS_PDFIUM_DIR").is_none()
                 && let Ok(dir) = app.path().resource_dir()
                 && dir.join("pdfium.dll").exists()
             {
                 // SAFETY: 启动阶段、尚未创建工作线程时设置一次。
-                unsafe { std::env::set_var("ANYOCR_PDFIUM_DIR", dir) };
+                unsafe { std::env::set_var("ANYTOOLS_PDFIUM_DIR", dir) };
             }
             let data = app.path().app_data_dir()?;
             let config = app.path().app_config_dir()?;
+            migrate_legacy_dirs(&[&data, &config]);
             app.manage(engines::EngineState::new(data.join("models")));
             app.manage(settings::SettingsState::load(config.join("settings.json")));
             app.manage(commands::PdfState::default());
@@ -165,5 +181,5 @@ pub fn run() {
             vlm_cmds::review_image,
         ])
         .run(tauri::generate_context!())
-        .expect("启动 AnyOCR 失败");
+        .expect("启动 AnyTools 失败");
 }

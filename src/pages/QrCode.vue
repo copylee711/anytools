@@ -65,7 +65,7 @@ async function copy(text: string) {
 }
 
 // ---------- 生成 ----------
-const text = ref("https://github.com/copylee711/anyocr");
+const text = ref("https://github.com/copylee711/anytools");
 const preview = ref("");
 let timer: ReturnType<typeof setTimeout> | undefined;
 

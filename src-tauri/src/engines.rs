@@ -3,12 +3,12 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use anyocr_core::Guard;
-use anyocr_core::OcrEngine;
-use anyocr_core::review::ReviewSetup;
-use anyocr_engines::online::{self, OnlineConfig, Preset};
-use anyocr_engines::vlm::{self, VlmClient, VlmConfig, VlmEngine, VlmReviewer};
-use anyocr_engines::{ChainEngine, LocalConfig, LocalEngine};
+use anytools_core::Guard;
+use anytools_core::OcrEngine;
+use anytools_core::review::ReviewSetup;
+use anytools_engines::online::{self, OnlineConfig, Preset};
+use anytools_engines::vlm::{self, VlmClient, VlmConfig, VlmEngine, VlmReviewer};
+use anytools_engines::{ChainEngine, LocalConfig, LocalEngine};
 
 use crate::secrets;
 use crate::settings::{EngineSettings, OnlineSettings, VlmSettings};

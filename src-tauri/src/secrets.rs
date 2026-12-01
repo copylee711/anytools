@@ -1,7 +1,7 @@
-//! 在线引擎的密钥保存在系统凭据管理器，与命令行 `anyocr auth` 共用同一套条目，实现见
-//! `anyocr_engines::credentials`。
+//! 在线引擎的密钥保存在系统凭据管理器，与命令行 `anytools auth` 共用同一套条目，实现见
+//! `anytools_engines::credentials`。
 
-pub use anyocr_engines::credentials::{get, set, status};
+pub use anytools_engines::credentials::{get, set, status};
 
 #[cfg(test)]
 mod tests {
@@ -9,16 +9,16 @@ mod tests {
     #[test]
     #[ignore]
     fn roundtrip() {
-        super::set("anyocr_selftest", "api_key", "abcd1234").unwrap();
+        super::set("anytools_selftest", "api_key", "abcd1234").unwrap();
         assert_eq!(
-            super::get("anyocr_selftest", "api_key").as_deref(),
+            super::get("anytools_selftest", "api_key").as_deref(),
             Some("abcd1234")
         );
         assert_eq!(
-            super::status("anyocr_selftest", &["api_key"])["api_key"].as_deref(),
+            super::status("anytools_selftest", &["api_key"])["api_key"].as_deref(),
             Some("1234")
         );
-        super::set("anyocr_selftest", "api_key", "").unwrap();
-        assert_eq!(super::get("anyocr_selftest", "api_key"), None);
+        super::set("anytools_selftest", "api_key", "").unwrap();
+        assert_eq!(super::get("anytools_selftest", "api_key"), None);
     }
 }

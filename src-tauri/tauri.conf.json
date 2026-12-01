@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "AnyOCR",
+  "productName": "AnyTools",
   "version": "0.1.1",
-  "identifier": "com.anyocr.app",
+  "identifier": "com.anytools.app",
   "build": {
     "beforeDevCommand": "pnpm dev",
     "devUrl": "http://localhost:1420",
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "AnyOCR",
+        "title": "AnyTools",
         "width": 1200,
         "height": 780,
         "minWidth": 920,
@@ -44,7 +44,7 @@
     "updater": {
       "requireSignedVersion": true,
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEIxQkU3REE3MDhCM0JEODkKUldTSnZiTUlwMzIrc1VubFVmNWVoeFQ2S3B0N3BOQnBhbjJSZnZLSUl5TTVzUTgwaVFxMjBCb1UK",
-      "endpoints": ["https://github.com/copylee711/anyocr/releases/latest/download/latest.json"],
+      "endpoints": ["https://github.com/copylee711/anytools/releases/latest/download/latest.json"],
       "windows": {
         "installMode": "passive"
       }

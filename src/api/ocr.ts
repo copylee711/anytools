@@ -1,4 +1,4 @@
-// 与 Rust 侧 anyocr-core 数据模型对应的类型，以及 Tauri 命令封装。
+// 与 Rust 侧 anytools-core 数据模型对应的类型，以及 Tauri 命令封装。
 import { invoke } from "@tauri-apps/api/core";
 
 export type Point = [number, number];

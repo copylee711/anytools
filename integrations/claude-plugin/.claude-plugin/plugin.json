@@ -1,10 +1,10 @@
 {
-  "name": "anyocr",
+  "name": "anytools",
   "version": "0.1.1",
   "description": "本地 OCR：识别图片、读取与搜索扫描件 PDF、为扫描件添加可搜索文字层。首次使用时会通过 npx 自动下载命令行（目前支持 Windows x64）。",
   "author": { "name": "copylee711" },
-  "homepage": "https://github.com/copylee711/anyocr",
-  "repository": "https://github.com/copylee711/anyocr",
+  "homepage": "https://github.com/copylee711/anytools",
+  "repository": "https://github.com/copylee711/anytools",
   "license": "MIT",
   "keywords": ["ocr", "pdf", "scan", "mcp"]
 }

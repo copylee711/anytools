@@ -11,9 +11,9 @@ $ErrorActionPreference = "Stop"
 $repo = Split-Path -Parent $PSScriptRoot
 Push-Location $repo
 try {
-    cargo build --release -p anyocr-cli
+    cargo build --release -p anytools-cli
     if ($LASTEXITCODE) { throw "构建失败" }
-    $exe = Join-Path $repo "target/release/anyocr.exe"
+    $exe = Join-Path $repo "target/release/anytools.exe"
     New-Item -ItemType Directory -Force $Out | Out-Null
 
     $cases = @(

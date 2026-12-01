@@ -8,9 +8,9 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::Duration;
 
-use anyocr_core::PageResult;
-use anyocr_core::tbpu::Parser;
-use anyocr_qrcode::{Code, Preprocess};
+use anytools_core::PageResult;
+use anytools_core::tbpu::Parser;
+use anytools_qrcode::{Code, Preprocess};
 use image::{RgbImage, RgbaImage};
 use serde::{Deserialize, Serialize};
 use tauri::{
@@ -177,7 +177,7 @@ pub fn start(app: &AppHandle, mode: Mode) -> Result<(), String> {
         let label = format!("overlay-{}", s.monitor);
         let url = format!("index.html#/overlay?i={}", s.monitor);
         let win = WebviewWindowBuilder::new(app, &label, WebviewUrl::App(url.into()))
-            .title("AnyOCR 截图")
+            .title("AnyTools 截图")
             .decorations(false)
             .always_on_top(true)
             .skip_taskbar(true)
@@ -411,13 +411,13 @@ fn recognize_and_report(app: &AppHandle, img: RgbaImage, mode: Mode) {
                     }) {
                     Ok(mut page) => {
                         page.blocks = ss.parser.run(page.blocks);
-                        result.text = anyocr_output::data_text(&page);
+                        result.text = anytools_output::data_text(&page);
                         result.page = Some(page);
                     }
                     Err(e) => result.error = Some(e),
                 }
             }
-            Mode::Qrcode => match anyocr_qrcode::read(&rgb, &qr_preprocess(&app)) {
+            Mode::Qrcode => match anytools_qrcode::read(&rgb, &qr_preprocess(&app)) {
                 Ok(codes) => {
                     result.text = codes
                         .iter()
@@ -442,7 +442,7 @@ fn recognize_and_report(app: &AppHandle, img: RgbaImage, mode: Mode) {
 
 #[cfg(test)]
 mod tests {
-    /// 需要真实桌面环境：`cargo test -p anyocr-desktop -- --ignored capture_all_monitors`
+    /// 需要真实桌面环境：`cargo test -p anytools-desktop -- --ignored capture_all_monitors`
     #[test]
     #[ignore]
     fn capture_all_monitors() {

@@ -1,11 +1,11 @@
 # 发布：推送 v* 标签（如 v0.2.0）后自动构建并发布到 GitHub Release。
 # - 桌面安装包（NSIS）+ 签名的更新包 + latest.json（应用内“检查更新”读取它）
-# - 命令行压缩包 anyocr-cli-<版本>-win-x64.zip
-# - 若配置了 NPM_TOKEN，同时发布 npm 包 anyocr 与 @copylee/anyocr-win32-x64
+# - 命令行压缩包 anytools-cli-<版本>-win-x64.zip
+# - 若配置了 NPM_TOKEN，同时发布 npm 包 @copylee/anytools 与 @copylee/anytools-win32-x64
 #
 # 需要的仓库 Secrets：
-#   TAURI_SIGNING_PRIVATE_KEY           更新签名私钥（本机 %USERPROFILE%\.tauri\anyocr.key 的内容）
-#   TAURI_SIGNING_PRIVATE_KEY_PASSWORD  私钥密码（%USERPROFILE%\.tauri\anyocr.key.password）
+#   TAURI_SIGNING_PRIVATE_KEY           更新签名私钥（本机 %USERPROFILE%\.tauri\anytools.key 的内容）
+#   TAURI_SIGNING_PRIVATE_KEY_PASSWORD  私钥密码（%USERPROFILE%\.tauri\anytools.key.password）
 #   NPM_TOKEN                           可选，npm 发布令牌
 name: Release
 
@@ -57,16 +57,16 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           tagName: ${{ github.ref_name }}
-          releaseName: AnyOCR ${{ github.ref_name }}
+          releaseName: AnyTools ${{ github.ref_name }}
           releaseBody: |
-            下载 `AnyOCR_*_x64-setup.exe` 安装。已安装的版本会在启动时提示更新，也可以在“设置 → 更新”中手动检查。
-            命令行与 MCP 服务：下载 `anyocr-cli-*-win-x64.zip`，或运行 `npx -y anyocr --help`。
+            下载 `AnyTools_*_x64-setup.exe` 安装。已安装的版本会在启动时提示更新，也可以在“设置 → 更新”中手动检查。
+            命令行与 MCP 服务：下载 `anytools-cli-*-win-x64.zip`，或运行 `npx -y @copylee/anytools --help`。
           releaseDraft: false
           prerelease: false
           includeUpdaterJson: true
 
       - name: 构建命令行
-        run: cargo build --release -p anyocr-cli
+        run: cargo build --release -p anytools-cli
 
       - name: 打包命令行并上传到 Release
         shell: pwsh
@@ -74,10 +74,10 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $v = "${{ github.ref_name }}".TrimStart("v")
-          $dir = "target/anyocr-cli"
+          $dir = "target/anytools-cli"
           New-Item -ItemType Directory -Force $dir | Out-Null
-          Copy-Item target/release/anyocr.exe, vendor/pdfium/win-x64/pdfium.dll, LICENSE, NOTICE $dir
-          $zip = "target/anyocr-cli-$v-win-x64.zip"
+          Copy-Item target/release/anytools.exe, vendor/pdfium/win-x64/pdfium.dll, LICENSE, NOTICE $dir
+          $zip = "target/anytools-cli-$v-win-x64.zip"
           Compress-Archive -Path "$dir/*" -DestinationPath $zip -Force
           gh release upload "${{ github.ref_name }}" $zip --clobber
 

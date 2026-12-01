@@ -182,13 +182,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 
 [[package]]
-name = "anyocr-cli"
+name = "anytools-cli"
 version = "0.1.1"
 dependencies = [
  "anyhow",
- "anyocr-core",
- "anyocr-engines",
- "anyocr-pdf",
+ "anytools-core",
+ "anytools-engines",
+ "anytools-pdf",
  "clap",
  "ctrlc",
  "dirs 6.0.0",
@@ -204,7 +204,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "anyocr-core"
+name = "anytools-core"
 version = "0.1.1"
 dependencies = [
  "image",
@@ -215,14 +215,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "anyocr-desktop"
+name = "anytools-desktop"
 version = "0.1.1"
 dependencies = [
- "anyocr-core",
- "anyocr-engines",
- "anyocr-output",
- "anyocr-pdf",
- "anyocr-qrcode",
+ "anytools-core",
+ "anytools-engines",
+ "anytools-output",
+ "anytools-pdf",
+ "anytools-qrcode",
  "arboard",
  "chrono",
  "image",
@@ -244,10 +244,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "anyocr-engines"
+name = "anytools-engines"
 version = "0.1.1"
 dependencies = [
- "anyocr-core",
+ "anytools-core",
  "base64 0.23.1",
  "chrono",
  "hex",
@@ -265,10 +265,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "anyocr-output"
+name = "anytools-output"
 version = "0.1.1"
 dependencies = [
- "anyocr-core",
+ "anytools-core",
  "chrono",
  "serde",
  "serde_json",
@@ -276,10 +276,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "anyocr-pdf"
+name = "anytools-pdf"
 version = "0.1.1"
 dependencies = [
- "anyocr-core",
+ "anytools-core",
  "image",
  "lopdf",
  "pdfium-render",
@@ -289,7 +289,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "anyocr-qrcode"
+name = "anytools-qrcode"
 version = "0.1.1"
 dependencies = [
  "image",

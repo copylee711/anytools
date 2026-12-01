@@ -6,7 +6,7 @@
 - 样本：《常微分方程（第四版）》王高雄，第 11–30 页（纯扫描件，516×728 pt）
 - 渲染：PDFium chromium/8179，200 DPI（约 1433×2022 px）
 - 排版解析：multi_para
-- 命令：`anyocr bench <pdf> --pages 11-30 --model <m> --device <d> --workers <n>`
+- 命令：`anytools bench <pdf> --pages 11-30 --model <m> --device <d> --workers <n>`
 
 | 模型            | 设备                 | 实例数 | 总耗时     | 秒/页    | 识别字符 | 平均置信度 |
 | --------------- | -------------------- | ------ | ---------- | -------- | -------- | ---------- |
@@ -33,7 +33,7 @@
 
 ## 2026-11-25 · M2 PDF 文本层
 
-命令：`anyocr pdf <in> <out> --verify`（默认 PP-OCRv6 small + DirectML 单线程，200 DPI，skip-text）
+命令：`anytools pdf <in> <out> --verify`（默认 PP-OCRv6 small + DirectML 单线程，200 DPI，skip-text）
 
 | 样本                                   | 页数 | 总耗时  | 秒/页 | 大小变化                  | 可提取字数一致率   | 抽样搜索命中     |
 | -------------------------------------- | ---- | ------- | ----- | ------------------------- | ------------------ | ---------------- |

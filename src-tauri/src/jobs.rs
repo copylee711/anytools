@@ -6,12 +6,12 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::Instant;
 
-use anyocr_core::review::{self, ReviewPool};
-use anyocr_core::tbpu::Parser;
-use anyocr_core::{OcrEngine, PageResult};
-use anyocr_output::{Format, OutputConfig, OutputSet, Record, data_text, fill_name_template};
-use anyocr_pdf::PdfTool;
-use anyocr_pdf::pipeline::{
+use anytools_core::review::{self, ReviewPool};
+use anytools_core::tbpu::Parser;
+use anytools_core::{OcrEngine, PageResult};
+use anytools_output::{Format, OutputConfig, OutputSet, Record, data_text, fill_name_template};
+use anytools_pdf::PdfTool;
+use anytools_pdf::pipeline::{
     LayerMode, PageReport, Progress, Report, ReviewSetup, SearchableOptions,
     make_searchable_with_review,
 };
@@ -664,7 +664,7 @@ pub fn scan_files(paths: &[String], recurse: bool, exts: &[&str]) -> Vec<String>
 mod tests {
     //! 任务流水线集成测试：用返回固定结果的假引擎，不依赖模型与窗口。
     use super::*;
-    use anyocr_core::{EngineError, EngineInfo, EngineKind, TextBlock};
+    use anytools_core::{EngineError, EngineInfo, EngineKind, TextBlock};
 
     struct FakeEngine(EngineInfo);
 
@@ -715,7 +715,7 @@ mod tests {
     }
 
     fn tmp(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join("anyocr-jobs-test").join(name);
+        let d = std::env::temp_dir().join("anytools-jobs-test").join(name);
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
@@ -758,7 +758,7 @@ mod tests {
     /// 把“宽N”改成“宽N（已复核）”的假复核器。
     struct FakeReviewer;
 
-    impl anyocr_core::review::Reviewer for FakeReviewer {
+    impl anytools_core::review::Reviewer for FakeReviewer {
         fn name(&self) -> &str {
             "fake"
         }
@@ -766,10 +766,10 @@ mod tests {
             &self,
             _: &image::RgbImage,
             page: &PageResult,
-        ) -> Result<anyocr_core::ReviewOutcome, EngineError> {
+        ) -> Result<anytools_core::ReviewOutcome, EngineError> {
             let b = &page.blocks[0];
-            Ok(anyocr_core::ReviewOutcome {
-                changes: vec![anyocr_core::LineChange {
+            Ok(anytools_core::ReviewOutcome {
+                changes: vec![anytools_core::LineChange {
                     index: 0,
                     before: b.text.clone(),
                     after: format!("{}（已复核）", b.text),
@@ -796,7 +796,7 @@ mod tests {
             parser: Parser::None,
             output: output(&out, vec![Format::Txt]),
         };
-        let review = anyocr_core::review::ReviewSetup {
+        let review = anytools_core::review::ReviewSetup {
             reviewer: Arc::new(FakeReviewer),
             concurrency: 1,
             grace: std::time::Duration::from_secs(5),

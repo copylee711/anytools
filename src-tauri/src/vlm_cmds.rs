@@ -2,9 +2,9 @@
 
 use std::time::Instant;
 
-use anyocr_core::review::{self, ReviewOutcome, Reviewer};
-use anyocr_core::{Guard, PageResult, TextBlock};
-use anyocr_engines::vlm::{self, VlmPreset, VlmReviewer};
+use anytools_core::review::{self, ReviewOutcome, Reviewer};
+use anytools_core::{Guard, PageResult, TextBlock};
+use anytools_engines::vlm::{self, VlmPreset, VlmReviewer};
 use serde::Serialize;
 use tauri::State;
 
@@ -40,7 +40,7 @@ pub async fn vlm_test(settings: State<'_, SettingsState>) -> Result<VlmTestResul
             width: img.width(),
             height: img.height(),
             blocks: vec![
-                TextBlock::from_rect("AnyOCR online engine test", [30., 25., 560., 75.], 0.99),
+                TextBlock::from_rect("AnyTools online engine test", [30., 25., 560., 75.], 0.99),
                 TextBlock::from_rect(
                     "Recognize anyth1ng. Own your dafa.",
                     [30., 90., 620., 130.],
@@ -109,7 +109,7 @@ pub async fn review_image(
             .map_err(|e| e.to_string())?;
         let mut page = page;
         review::apply(&mut page, &outcome);
-        let text = anyocr_output::data_text(&page);
+        let text = anytools_output::data_text(&page);
         let mut recopied = false;
         if let Some(orig) = recopy
             && outcome.accepted() > 0

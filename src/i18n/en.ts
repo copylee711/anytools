@@ -1,7 +1,7 @@
 import type zhCN from "./zh-CN";
 
 const en: typeof zhCN = {
-  app: { name: "AnyOCR", tagline: "Local-first text recognition" },
+  app: { name: "AnyTools", tagline: "Local-first document toolkit" },
   nav: {
     screenshot: "Screenshot",
     batchOcr: "Images",
@@ -101,8 +101,8 @@ const en: typeof zhCN = {
     modes: { "skip-text": "Skip", force: "Force", redo: "Redo" },
     modeHint: {
       "skip-text": "Pages with existing text are left as is; only scanned pages are recognized.",
-      force: "Recognize every page (layers previously added by AnyOCR are removed first).",
-      redo: "Remove layers previously added by AnyOCR and recognize again; native-text pages are still skipped.",
+      force: "Recognize every page (layers previously added by AnyTools are removed first).",
+      redo: "Remove layers previously added by AnyTools and recognize again; native-text pages are still skipped.",
     },
     recognition: "Recognition",
     pages: "Pages",
@@ -280,7 +280,7 @@ const en: typeof zhCN = {
   },
   about: {
     title: "About",
-    desc: "AnyOCR rewrites Umi-OCR with Tauri + Vue, adding online engines, vision-LLM review and PDF text layers.",
+    desc: "AnyTools rewrites Umi-OCR with Tauri + Vue, adding online engines, vision-LLM review and PDF text layers.",
     credits: "Credits",
   },
   window: { minimize: "Minimize", maximize: "Maximize", restore: "Restore", close: "Close" },

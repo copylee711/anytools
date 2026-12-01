@@ -1,4 +1,4 @@
-AnyOCR
+AnyTools
 
 This project is a rewrite of Umi-OCR (https://github.com/hiroi-sora/Umi-OCR)
 using Tauri and Vue. Some algorithms (e.g. the text block post-processing

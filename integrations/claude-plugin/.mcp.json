@@ -1,8 +1,8 @@
 {
   "mcpServers": {
-    "anyocr": {
+    "anytools": {
       "command": "cmd",
-      "args": ["/c", "npx", "-y", "anyocr@latest", "mcp"]
+      "args": ["/c", "npx", "-y", "@copylee/anytools@latest", "mcp"]
     }
   }
 }

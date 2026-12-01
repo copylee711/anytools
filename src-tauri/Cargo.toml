@@ -1,6 +1,6 @@
 [package]
-name = "anyocr-desktop"
-description = "AnyOCR 桌面应用"
+name = "anytools-desktop"
+description = "AnyTools 桌面应用"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,17 +8,17 @@ license.workspace = true
 
 [lib]
 # `_lib` 后缀用于避免 Windows 上 lib 与 bin 同名冲突，见 https://github.com/rust-lang/cargo/issues/8519
-name = "anyocr_lib"
+name = "anytools_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-anyocr-core.workspace = true
-anyocr-engines.workspace = true
-anyocr-output.workspace = true
-anyocr-pdf.workspace = true
+anytools-core.workspace = true
+anytools-engines.workspace = true
+anytools-output.workspace = true
+anytools-pdf.workspace = true
 chrono.workspace = true
 image.workspace = true
 serde.workspace = true
@@ -30,7 +30,7 @@ tauri-plugin-opener = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-single-instance = "2"
 tauri-plugin-global-shortcut = "2"
-anyocr-qrcode.workspace = true
+anytools-qrcode.workspace = true
 xcap = "0.9"
 arboard = { version = "3", default-features = false, features = ["image-data"] }
 tauri-plugin-process = "2"
