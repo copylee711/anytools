@@ -90,5 +90,7 @@ jobs:
 
       - name: 发布 npm 包
         # trusted publishing：npm 用 GitHub OIDC 换取短期令牌并自动生成 provenance，不需要 NPM_TOKEN
+        # 尚未在 npmjs.com 配置 Trusted Publisher 时发布会失败，不影响 GitHub Release
+        continue-on-error: true
         shell: pwsh
         run: ./scripts/pack-npm.ps1 -Publish
