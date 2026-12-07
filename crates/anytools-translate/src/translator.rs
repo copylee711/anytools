@@ -133,12 +133,23 @@ pub fn repair_placeholders(src: &str, dst: &mut String) -> bool {
     if want == got {
         return false;
     }
-    // 规范化模型常见的变体：{ v0 }、{V0}、｛v0｝
+    // 规范化模型常见的变体：{ v0 }、{V0}、｛v0｝以及全角行内标签
     let fixed = dst
         .replace('｛', "{")
         .replace('｝', "}")
         .replace("{V", "{v")
-        .replace("{ v", "{v");
+        .replace("{ v", "{v")
+        .replace("＜a", "<a")
+        .replace("＜/a", "</a")
+        .replace("＜b", "<b")
+        .replace("＜/b", "</b")
+        .replace("＜i", "<i")
+        .replace("＜/i", "</i")
+        .replace("＜u", "<u")
+        .replace("＜/u", "</u")
+        .replace("＜c", "<c")
+        .replace("＜/c", "</c")
+        .replace('＞', ">");
     *dst = fixed;
     let mut seen: HashMap<String, usize> = HashMap::new();
     for p in &want {
@@ -303,16 +314,20 @@ impl Translator {
              Rules:\n\
              1. Placeholders such as {{v0}}, {{v12}} stand for math formulas or symbols. Copy each of them exactly once, \
                 unchanged, at the grammatically correct position. Never translate, rename, merge, drop or add placeholders.\n\
-             2. Keep citations (e.g. [12], (Breiman, 1998)), URLs, code, numbers and units unchanged.\n\
-             3. Keep widely used abbreviations and proper names in their original form when customary.\n\
-             4. Translate faithfully and fluently in the formal register of the field; do not summarize, explain or add notes.\n\
-             5. Each value is an independent text block (paragraph, heading or caption); headings stay short.\n\
-             6. Reply with a JSON object that has exactly the same keys, whose values are the translations.",
+             2. Inline markup tags mark styled spans: <a0>...</a0> (hyperlink), <b>...</b> (bold), <i>...</i> (italic), \
+                <u>...</u> (underline), and <c0>...</c0> (colored text). Translate the natural text inside each tag \
+                (keep literal URLs unchanged) and preserve every matching tag pair around the corresponding translated span. \
+                Never drop, rename, or leave unclosed tags; never use Markdown (** or *) instead of HTML tags.\n\
+             3. Keep citations (e.g. [12], (Breiman, 1998)), URLs, code, numbers and units unchanged.\n\
+             4. Keep widely used abbreviations and proper names in their original form when customary.\n\
+             5. Translate faithfully and fluently in the formal register of the field; do not summarize, explain or add notes.\n\
+             6. Each value is an independent text block (paragraph, heading or caption); headings stay short.\n\
+             7. Reply with a JSON object that has exactly the same keys, whose values are the translations.",
             crate::translator::lang_name(&self.source),
             crate::translator::lang_name(&self.target),
         );
         if crate::fonts::is_cjk_lang(&self.target) {
-            s.push_str("\n7. Use full-width Chinese punctuation in the translation; do not insert spaces between Chinese characters.");
+            s.push_str("\n8. Use full-width Chinese punctuation in the translation; do not insert spaces between Chinese characters.");
         }
         if !self.context.is_empty() {
             s.push_str(&format!("\nDocument: {}", self.context));

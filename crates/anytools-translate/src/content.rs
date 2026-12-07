@@ -146,6 +146,26 @@ pub struct Rule {
     pub bbox: [f32; 4],
 }
 
+/// PDF 超链接目标（外部网址或文档内页跳转）。
+#[derive(Debug, Clone, PartialEq)]
+pub enum LinkTarget {
+    Uri(String),
+    /// 页内跳转：目标原页对象 ID 与 `/XYZ` 目标坐标 `(left, top)`。
+    GoTo {
+        page_id: ObjectId,
+        left: Option<f32>,
+        top: Option<f32>,
+    },
+}
+
+/// 页面上的一个链接注释（`/Subtype /Link`）。
+#[derive(Debug, Clone)]
+pub struct PageLink {
+    /// 用户空间外接框 `[x0, y0, x1, y1]`。
+    pub rect: [f32; 4],
+    pub target: LinkTarget,
+}
+
 /// 一页的解释结果。
 pub struct PageGlyphs {
     pub ops: Vec<Operation>,
@@ -155,6 +175,8 @@ pub struct PageGlyphs {
     pub font_refs: HashMap<Vec<u8>, Object>,
     /// 页面级水平细线 / 细长矩形（用于清理被删原文的孤立下划线）。
     pub rules: Vec<Rule>,
+    /// 页面上的超链接注释（`/Subtype /Link`）。
+    pub links: Vec<PageLink>,
 }
 
 #[derive(Clone)]
@@ -644,8 +666,155 @@ fn merge(out: &mut Dictionary, d: &Dictionary) {
     }
 }
 
-/// 解释一页。
-pub fn extract(doc: &Document, page_id: ObjectId) -> PageGlyphs {
+fn parse_dest(doc: &Document, obj: &Object) -> Option<LinkTarget> {
+    let obj = deref(doc, obj);
+    let arr = match obj {
+        Object::Array(a) => a,
+        Object::Dictionary(d) => deref(doc, d.get(b"D").ok()?).as_array().ok()?,
+        _ => return None,
+    };
+    let page_id = arr.first()?.as_reference().ok()?;
+    let kind = arr.get(1).and_then(|o| o.as_name().ok());
+    let (left, top) = match kind {
+        Some(b"XYZ") => (arr.get(2).and_then(num), arr.get(3).and_then(num)),
+        Some(b"FitH" | b"FitBH") => (None, arr.get(2).and_then(num)),
+        Some(b"FitR") => (arr.get(2).and_then(num), arr.get(5).and_then(num)),
+        _ => (None, None),
+    };
+    Some(LinkTarget::GoTo { page_id, left, top })
+}
+
+fn walk_name_tree(doc: &Document, node: &Dictionary, out: &mut HashMap<Vec<u8>, LinkTarget>) {
+    if let Ok(names) = node.get(b"Names").map(|o| deref(doc, o))
+        && let Ok(arr) = names.as_array()
+    {
+        for pair in arr.chunks(2) {
+            if let [k, v] = pair
+                && let Ok(key) = k.as_str()
+                && let Some(t) = parse_dest(doc, v)
+            {
+                out.insert(key.to_vec(), t);
+            }
+        }
+    }
+    if let Ok(kids) = node.get(b"Kids").map(|o| deref(doc, o))
+        && let Ok(arr) = kids.as_array()
+    {
+        for kid in arr {
+            if let Ok(d) = deref(doc, kid).as_dict() {
+                walk_name_tree(doc, d, out);
+            }
+        }
+    }
+}
+
+/// 读取文档级命名跳转目标（Catalog `/Dests` 字典与 `/Names/Dests` 名称树）。
+pub fn named_dests(doc: &Document) -> HashMap<Vec<u8>, LinkTarget> {
+    let mut out = HashMap::new();
+    let Ok(cat) = doc.catalog() else {
+        return out;
+    };
+    if let Ok(dests) = cat.get(b"Dests").map(|o| deref(doc, o))
+        && let Ok(d) = dests.as_dict()
+    {
+        for (k, v) in d.iter() {
+            if let Some(t) = parse_dest(doc, v) {
+                out.insert(k.clone(), t);
+            }
+        }
+    }
+    if let Ok(names) = cat.get(b"Names").map(|o| deref(doc, o))
+        && let Ok(nd) = names.as_dict()
+        && let Ok(dests) = nd.get(b"Dests").map(|o| deref(doc, o))
+        && let Ok(tree) = dests.as_dict()
+    {
+        walk_name_tree(doc, tree, &mut out);
+    }
+    out
+}
+
+fn resolve_dest(
+    doc: &Document,
+    obj: &Object,
+    dests: &HashMap<Vec<u8>, LinkTarget>,
+) -> Option<LinkTarget> {
+    let obj = deref(doc, obj);
+    match obj {
+        Object::Name(n) => dests.get(n).cloned(),
+        Object::String(s, _) => dests.get(s).cloned(),
+        _ => parse_dest(doc, obj),
+    }
+}
+
+/// 提取一页的 `/Link` 注释。
+pub fn extract_links(
+    doc: &Document,
+    page_id: ObjectId,
+    dests: &HashMap<Vec<u8>, LinkTarget>,
+) -> Vec<PageLink> {
+    let mut out = vec![];
+    let Ok(page) = doc.get_dictionary(page_id) else {
+        return out;
+    };
+    let Ok(annots) = page.get(b"Annots").map(|o| deref(doc, o)) else {
+        return out;
+    };
+    let Ok(arr) = annots.as_array() else {
+        return out;
+    };
+    for item in arr {
+        let Ok(d) = deref(doc, item).as_dict() else {
+            continue;
+        };
+        if d.get(b"Subtype").and_then(Object::as_name).ok() != Some(b"Link") {
+            continue;
+        }
+        let Ok(r_arr) = d
+            .get(b"Rect")
+            .map(|o| deref(doc, o))
+            .and_then(Object::as_array)
+        else {
+            continue;
+        };
+        let r = nums(r_arr);
+        if r.len() != 4 {
+            continue;
+        }
+        let rect = [
+            r[0].min(r[2]),
+            r[1].min(r[3]),
+            r[0].max(r[2]),
+            r[1].max(r[3]),
+        ];
+        let target = if let Ok(a) = d.get(b"A").map(|o| deref(doc, o)).and_then(Object::as_dict) {
+            match a.get(b"S").and_then(Object::as_name).ok() {
+                Some(b"URI") => a
+                    .get(b"URI")
+                    .map(|o| deref(doc, o))
+                    .and_then(Object::as_str)
+                    .ok()
+                    .map(|s| LinkTarget::Uri(String::from_utf8_lossy(s).into_owned())),
+                Some(b"GoTo") => a.get(b"D").ok().and_then(|o| resolve_dest(doc, o, dests)),
+                _ => None,
+            }
+        } else {
+            d.get(b"Dest")
+                .ok()
+                .and_then(|o| resolve_dest(doc, o, dests))
+        };
+        if let Some(target) = target {
+            out.push(PageLink { rect, target });
+        }
+    }
+    out
+}
+
+/// 解释一页（传入预先解析的命名跳转表以避免重复遍历）。
+pub fn extract_with_dests(
+    doc: &Document,
+    page_id: ObjectId,
+    dests: &HashMap<Vec<u8>, LinkTarget>,
+) -> PageGlyphs {
     let data = doc.get_page_content(page_id);
     let ops = Content::decode(&data)
         .map(|c| c.operations)
@@ -663,13 +832,20 @@ pub fn extract(doc: &Document, page_id: ObjectId) -> PageGlyphs {
     let font_refs = resource_dict(doc, &res, b"Font")
         .map(|d| d.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
         .unwrap_or_default();
+    let links = extract_links(doc, page_id, dests);
     PageGlyphs {
         ops,
         glyphs: it.glyphs,
         fonts: it.fonts,
         font_refs,
         rules: it.rules,
+        links,
     }
+}
+
+/// 解释一页。
+pub fn extract(doc: &Document, page_id: ObjectId) -> PageGlyphs {
+    extract_with_dests(doc, page_id, &named_dests(doc))
 }
 
 /// 删除指定字形后的内容流操作。`remove` 为 (操作序号, 字形序号)；只改写页面级文字操作。

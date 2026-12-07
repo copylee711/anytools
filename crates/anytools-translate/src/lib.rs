@@ -322,6 +322,8 @@ fn ocr_paragraphs(
             kind: r.kind,
             text: paragraph::normalize(&text),
             formulas: vec![],
+            links: vec![],
+            inline_colors: vec![],
             glyphs: vec![],
             lines: mine
                 .iter()
@@ -340,12 +342,92 @@ fn ocr_paragraphs(
                 content::Color::Gray(1.0)
             },
             bold: false,
+            italic: false,
+            sans: false,
             indent: 0.0,
+            hanging_indent: 0.0,
+            align: paragraph::Align::Left,
+            center_x: (bbox[0] + bbox[2]) * 0.5,
+            max_right: bbox[2],
             floor: bbox[1],
             cover: Some(bg),
         });
     }
     out
+}
+
+/// 过滤真正的页眉/页脚（跨页重复、页码、网址、小号灰字元数据），
+/// 保留被版面模型误标为页眉/页脚的页顶/页底真实章节标题（仅单页出现、粗体或彩色、有实质标题文字）。
+fn filter_running_headers_footers(page_paras: &mut [Vec<paragraph::Paragraph>]) {
+    use std::collections::{HashMap, HashSet};
+
+    let norm = |s: &str| -> String {
+        paragraph::strip_placeholders(s)
+            .chars()
+            .map(|c| {
+                if c.is_ascii_digit() {
+                    '#'
+                } else {
+                    c.to_ascii_lowercase()
+                }
+            })
+            .collect::<String>()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+
+    // 统计每种归一化文本出现在多少个不同页
+    let mut pages_by_text: HashMap<String, HashSet<usize>> = HashMap::new();
+    let mut body_sizes: Vec<f32> = vec![];
+    for (pi, paras) in page_paras.iter().enumerate() {
+        for p in paras {
+            if matches!(p.kind, Kind::Header | Kind::Footer) {
+                pages_by_text.entry(norm(&p.text)).or_default().insert(pi);
+            } else {
+                body_sizes.push(p.size);
+            }
+        }
+    }
+    body_sizes.sort_by(f32::total_cmp);
+    let body_size = body_sizes
+        .get(body_sizes.len() / 2)
+        .copied()
+        .unwrap_or(10.0);
+
+    for paras in page_paras.iter_mut() {
+        paras.retain(|p| {
+            if !matches!(p.kind, Kind::Header | Kind::Footer) {
+                return true;
+            }
+            let key = norm(&p.text);
+            // 跨页重复：真正的运行页眉/页脚
+            if pages_by_text.get(&key).is_some_and(|s| s.len() >= 2) {
+                return false;
+            }
+            let lower = paragraph::strip_placeholders(&p.text)
+                .trim()
+                .to_ascii_lowercase();
+            // 浏览器打印页眉/页脚或页码
+            if lower.contains("http://")
+                || lower.contains("https://")
+                || lower.starts_with("page ")
+                || lower.contains(" of ")
+                    && lower.chars().filter(|c| c.is_ascii_digit()).count() >= 2
+            {
+                return false;
+            }
+            let letters = lower.chars().filter(|c| c.is_alphabetic()).count();
+            if letters < 4 {
+                return false;
+            }
+            let rgb = paragraph::color_rgb(&p.color);
+            let is_colored = paragraph::color_dist(rgb, [0.0, 0.0, 0.0]) > 0.25
+                && (rgb[0] - rgb[1]).abs().max((rgb[1] - rgb[2]).abs()) > 0.15;
+            // 仅保留明显像章节标题的：粗体、有彩色或字号不小于正文
+            p.bold || is_colored || p.size >= body_size * 1.05
+        });
+    }
 }
 
 /// 翻译一个 PDF。`on_progress(阶段, 完成, 总数)`。
@@ -380,9 +462,10 @@ pub fn translate_pdf(
         selected.retain(|&i| i < limit);
     }
     translator.read_cache = !opts.ignore_cache;
+    let dests = content::named_dests(&doc);
     let originals: BTreeMap<ObjectId, render::Original> = page_ids
         .values()
-        .map(|&id| (id, render::original(&doc, id)))
+        .map(|&id| (id, render::original(&doc, id, &dests)))
         .collect();
     let fonts = fonts::choose(&opts.font, &opts.target_lang)?;
     let target_cjk = fonts::is_cjk_lang(&opts.target_lang);
@@ -390,13 +473,10 @@ pub fn translate_pdf(
     // ---- 1. 版面分析 + 段落 ----
     let t_layout = Instant::now();
     let mut works: Vec<render::PageWork> = vec![];
-    let mut paras_all: Vec<(usize, usize)> = vec![]; // (works 序号, 段落序号)
     let mut page_paras: Vec<Vec<paragraph::Paragraph>> = vec![];
-    let translatable = |k: Kind| k.translatable(opts);
-    let build_opts = paragraph::BuildOptions {
-        translatable: &translatable,
-        target_cjk,
-    };
+    // 版面模型偶尔把落在页顶/页底的真实章节标题误标为 header/footer；
+    // 先一并收集，待全部页面分析完后按“跨页重复页眉/页脚 vs 唯一章节标题”过滤。
+    let translatable = |k: Kind| k.translatable(opts) || matches!(k, Kind::Header | Kind::Footer);
     let total_pages = selected.len();
     let mut err: Option<TranslateError> = None;
     res.pdf
@@ -429,12 +509,17 @@ pub fn translate_pdf(
                     return false;
                 }
             };
-            let glyphs = content::extract(&doc, pid);
+            let glyphs = content::extract_with_dests(&doc, pid, &dests);
             let visible = glyphs
                 .glyphs
                 .iter()
                 .filter(|g| !g.invisible && !g.is_space())
                 .count();
+            let build_opts = paragraph::BuildOptions {
+                translatable: &translatable,
+                target_cjk,
+                page_box: o.crop,
+            };
             let mut paras = paragraph::build(rp.index, &glyphs, &regions, &build_opts);
             if paras.is_empty()
                 && visible < 20
@@ -442,10 +527,6 @@ pub fn translate_pdf(
                 && let Some(engine) = &res.ocr
             {
                 paras = ocr_paragraphs(rp.index, engine.as_ref(), &rp.image, &geo, &regions, opts);
-            }
-            let wi = works.len();
-            for k in 0..paras.len() {
-                paras_all.push((wi, k));
             }
             works.push(render::PageWork {
                 index: rp.index,
@@ -462,6 +543,13 @@ pub fn translate_pdf(
         return Err(e);
     }
     check()?;
+    filter_running_headers_footers(&mut page_paras);
+    let mut paras_all: Vec<(usize, usize)> = vec![]; // (works 序号, 段落序号)
+    for (wi, paras) in page_paras.iter().enumerate() {
+        for k in 0..paras.len() {
+            paras_all.push((wi, k));
+        }
+    }
     let layout_ms = t_layout.elapsed().as_millis() as u64;
 
     // ---- 2. 术语与翻译 ----

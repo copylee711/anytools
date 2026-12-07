@@ -325,6 +325,43 @@ pub struct FontInfo {
     pub math: bool,
     pub italic: bool,
     pub bold: bool,
+    /// 名字看起来是无衬线字体（Tahoma、Arial、Helvetica 等）。
+    pub sans: bool,
+}
+
+/// 是否为常见无衬线字体。
+pub fn is_sans_font(name: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    const KEYS: &[&str] = &[
+        "sans",
+        "tahoma",
+        "arial",
+        "helvetica",
+        "calibri",
+        "segoe",
+        "verdana",
+        "roboto",
+        "lato",
+        "inter",
+        "trebuchet",
+        "candara",
+        "corbel",
+        "aptos",
+        "myriad",
+        "frutiger",
+        "futura",
+        "avenir",
+        "gothic",
+        "heiti",
+        "yahei",
+        "pingfang",
+        "kaku",
+        "meiryo",
+        "malgun",
+        "nimbus",
+        "cmss",
+    ];
+    KEYS.iter().any(|k| n.contains(k))
 }
 
 /// 是否为数学或符号字体（按名字判断，覆盖 TeX、MathType、Office 与 STIX 系列）。
@@ -415,6 +452,7 @@ impl FontInfo {
                     || n.contains("heavy")
                     || n.starts_with("cmbx")
             },
+            sans: is_sans_font(&name),
             name,
             composite,
             vertical: false,

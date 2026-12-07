@@ -85,10 +85,17 @@ impl FontFile {
 }
 
 /// 译文字体组：主字体 + 后备字体（主字体缺字时使用）。
+///
+/// 当选项为 `auto` 且目标语言为中日韩时，同时加载衬线（宋体 + Times）与无衬线（黑体/雅黑 + Arial），
+/// 排版时按原段落字体风格自动匹配。
 pub struct FontSet {
     pub fonts: Vec<FontFile>,
-    /// 西文字体序号：中日韩译文里的拉丁字母、数字用它排（中文字体的西文多为等宽，不好看）。
+    /// 衬线西文字体序号。
     pub latin: Option<usize>,
+    /// 无衬线主字体序号（仅 `auto` 模式加载）。
+    pub sans_cjk: Option<usize>,
+    /// 无衬线西文字体序号（仅 `auto` 模式加载）。
+    pub sans_latin: Option<usize>,
 }
 
 /// 用西文字体排的字符：ASCII 可见字符与拉丁字母扩展（不含全角标点、弯引号）。
@@ -109,11 +116,28 @@ pub struct Shaped {
 impl FontSet {
     /// 字宽（em）与所用字体；所有字体都缺字时用主字体的 .notdef，宽度取 0.5 em。
     pub fn measure(&self, c: char) -> (usize, u16, f32) {
-        if let Some(l) = self.latin
-            && latin_char(c)
-            && let Some((g, a)) = self.fonts[l].glyph(c)
+        self.measure_style(c, false)
+    }
+
+    /// 按风格（无衬线 / 衬线）度量字宽与所用字体。
+    pub fn measure_style(&self, c: char, sans: bool) -> (usize, u16, f32) {
+        if latin_char(c) {
+            let lat = if sans {
+                self.sans_latin.or(self.latin)
+            } else {
+                self.latin
+            };
+            if let Some(l) = lat
+                && let Some((g, a)) = self.fonts[l].glyph(c)
+            {
+                return (l, g, a);
+            }
+        }
+        if sans
+            && let Some(sc) = self.sans_cjk
+            && let Some((g, a)) = self.fonts[sc].glyph(c)
         {
-            return (l, g, a);
+            return (sc, g, a);
         }
         for (i, f) in self.fonts.iter().enumerate() {
             if let Some((g, a)) = f.glyph(c) {
@@ -125,14 +149,23 @@ impl FontSet {
     }
 
     pub fn width(&self, s: &str) -> f32 {
-        s.chars().map(|c| self.measure(c).2).sum()
+        self.width_style(s, false)
+    }
+
+    pub fn width_style(&self, s: &str, sans: bool) -> f32 {
+        s.chars().map(|c| self.measure_style(c, sans).2).sum()
     }
 
     /// 按字体切分。
     pub fn shape(&self, s: &str) -> Vec<Shaped> {
+        self.shape_style(s, false)
+    }
+
+    /// 按风格与字体切分。
+    pub fn shape_style(&self, s: &str, sans: bool) -> Vec<Shaped> {
         let mut out: Vec<Shaped> = vec![];
         for c in s.chars() {
-            let (f, g, a) = self.measure(c);
+            let (f, g, a) = self.measure_style(c, sans);
             match out.last_mut() {
                 Some(r) if r.font == f => {
                     r.gids.push(g);
@@ -264,32 +297,61 @@ pub fn choose(spec: &str, target_lang: &str) -> Result<FontSet, TranslateError> 
             "找不到可用的译文字体，请在选项中指定字体文件".into(),
         ));
     }
-    // 中日韩译文：西文字符用衬线 / 无衬线西文字体
+    // 中日韩译文：西文字符用衬线 / 无衬线西文字体；auto 模式下同时准备无衬线字体组
     let mut latin = None;
+    let mut sans_cjk = None;
+    let mut sans_latin = None;
+    let auto_mode = spec.is_empty() || spec == "auto";
     if cjk {
-        let names: &[&str] = if sans {
-            &[
-                "arial.ttf",
-                "Arial.ttf",
-                "DejaVuSans.ttf",
-                "NotoSans-Regular.ttf",
-            ]
-        } else {
-            &[
-                "times.ttf",
-                "Times New Roman.ttf",
-                "DejaVuSerif.ttf",
-                "NotoSerif-Regular.ttf",
-            ]
-        };
+        if auto_mode && fonts.len() >= 2 {
+            // lists[1] 为无衬线后备字体（msyh / PingFang / NotoSansCJK）
+            sans_cjk = Some(1);
+        }
+        let serif_names: &[&str] = &[
+            "times.ttf",
+            "Times New Roman.ttf",
+            "DejaVuSerif.ttf",
+            "NotoSerif-Regular.ttf",
+        ];
+        let sans_names: &[&str] = &[
+            "arial.ttf",
+            "Arial.ttf",
+            "DejaVuSans.ttf",
+            "NotoSans-Regular.ttf",
+        ];
+        let names = if sans { sans_names } else { serif_names };
         if let Some(p) = find_font(names)
             && let Ok(f) = FontFile::load(&p, 0)
         {
             fonts.push(f);
             latin = Some(fonts.len() - 1);
         }
+        if auto_mode
+            && let Some(p) = find_font(sans_names)
+            && let Ok(f) = FontFile::load(&p, 0)
+        {
+            fonts.push(f);
+            sans_latin = Some(fonts.len() - 1);
+        }
+    } else if auto_mode
+        && let Some(p) = find_font(&[
+            "arial.ttf",
+            "Arial.ttf",
+            "DejaVuSans.ttf",
+            "NotoSans-Regular.ttf",
+        ])
+        && let Ok(f) = FontFile::load(&p, 0)
+    {
+        fonts.push(f);
+        sans_latin = Some(fonts.len() - 1);
+        sans_cjk = Some(fonts.len() - 1);
     }
-    Ok(FontSet { fonts, latin })
+    Ok(FontSet {
+        fonts,
+        latin,
+        sans_cjk,
+        sans_latin,
+    })
 }
 
 /// 子集化并嵌入后的一个字体。
