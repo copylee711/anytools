@@ -183,7 +183,7 @@ checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 
 [[package]]
 name = "anytools-cli"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "anyhow",
  "anytools-core",
@@ -206,7 +206,7 @@ dependencies = [
 
 [[package]]
 name = "anytools-core"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "image",
  "serde",
@@ -217,7 +217,7 @@ dependencies = [
 
 [[package]]
 name = "anytools-desktop"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "anytools-core",
  "anytools-engines",
@@ -247,7 +247,7 @@ dependencies = [
 
 [[package]]
 name = "anytools-engines"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "anytools-core",
  "base64 0.23.1",
@@ -268,7 +268,7 @@ dependencies = [
 
 [[package]]
 name = "anytools-output"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "anytools-core",
  "chrono",
@@ -279,7 +279,7 @@ dependencies = [
 
 [[package]]
 name = "anytools-pdf"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "anytools-core",
  "image",
@@ -292,7 +292,7 @@ dependencies = [
 
 [[package]]
 name = "anytools-qrcode"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "image",
  "imageproc",
@@ -303,7 +303,7 @@ dependencies = [
 
 [[package]]
 name = "anytools-translate"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "anytools-core",
  "anytools-engines",
