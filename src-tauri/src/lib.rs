@@ -18,12 +18,62 @@ use tauri::Manager;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 
+/// 唤出并可靠地将窗口置前到前台（Windows 下后台进程直接 `SetForegroundWindow` 可能被系统拦截）。
+pub(crate) fn bring_to_front(w: &tauri::WebviewWindow) {
+    let _ = w.unminimize();
+    let _ = w.show();
+    let _ = w.set_focus();
+    #[cfg(windows)]
+    {
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            BringWindowToTop, GetForegroundWindow, GetWindowThreadProcessId, IsIconic, SW_RESTORE,
+            SW_SHOW, SetForegroundWindow, ShowWindow,
+        };
+        let Ok(h) = w.hwnd() else { return };
+        let hwnd = HWND(h.0);
+        // SAFETY: hwnd 来自本进程存活窗口；AttachThreadInput 成对调用并立即解除。
+        unsafe {
+            let _ = ShowWindow(
+                hwnd,
+                if IsIconic(hwnd).as_bool() {
+                    SW_RESTORE
+                } else {
+                    SW_SHOW
+                },
+            );
+            if SetForegroundWindow(hwnd).as_bool() {
+                let _ = BringWindowToTop(hwnd);
+                return;
+            }
+            let fg = GetForegroundWindow();
+            let fg_tid = GetWindowThreadProcessId(fg, None);
+            let cur_tid = GetCurrentThreadId();
+            let target_tid = GetWindowThreadProcessId(hwnd, None);
+            let attached_fg = fg_tid != 0
+                && fg_tid != cur_tid
+                && AttachThreadInput(cur_tid, fg_tid, true).as_bool();
+            let attached_target = target_tid != 0
+                && target_tid != cur_tid
+                && target_tid != fg_tid
+                && AttachThreadInput(cur_tid, target_tid, true).as_bool();
+            let _ = BringWindowToTop(hwnd);
+            let _ = SetForegroundWindow(hwnd);
+            if attached_target {
+                let _ = AttachThreadInput(cur_tid, target_tid, false);
+            }
+            if attached_fg {
+                let _ = AttachThreadInput(cur_tid, fg_tid, false);
+            }
+        }
+    }
+}
+
 /// 显示并聚焦主窗口。
 fn show_main(app: &tauri::AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
-        let _ = w.unminimize();
-        let _ = w.show();
-        let _ = w.set_focus();
+        bring_to_front(&w);
     }
 }
 

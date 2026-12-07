@@ -6,7 +6,7 @@ use std::fmt::Write as _;
 use lopdf::content::Content;
 use lopdf::{Dictionary, Document, Object, ObjectId, Stream, dictionary};
 
-use crate::content::{Color, PageGlyphs, page_resources, rewrite};
+use crate::content::{Color, PageGlyphs, page_resources, rewrite_with_rules};
 use crate::fonts::{Embedded, FontSet, Usage};
 use crate::paragraph::Paragraph;
 use crate::typeset::{Item, Layout};
@@ -58,10 +58,95 @@ fn f(v: f32) -> String {
     }
 }
 
-/// 生成一页的覆盖内容（译文 + 搬动后的公式）。
-fn overlay(p: &PageWork, fonts: &FontSet, embedded: &[Option<Embedded>]) -> String {
+/// 合并水平区间并计算总覆盖宽度。
+fn merged_width(mut spans: Vec<(f32, f32)>) -> f32 {
+    if spans.is_empty() {
+        return 0.0;
+    }
+    spans.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut total = 0.0f32;
+    let (mut cur0, mut cur1) = spans[0];
+    for (a, b) in spans.into_iter().skip(1) {
+        if a <= cur1 + 0.5 {
+            cur1 = cur1.max(b);
+        } else {
+            total += (cur1 - cur0).max(0.0);
+            cur0 = a;
+            cur1 = b;
+        }
+    }
+    total + (cur1 - cur0).max(0.0)
+}
+
+/// 找出属于已翻译段落的原文下划线（要从原内容流中移除），并判断哪些段落整段带下划线（重绘到译文上）。
+///
+/// 判断条件同时约束竖直位置（基线下方约 0..0.42 倍字号）、线条粗细与水平边界（不超出该行文字范围），
+/// 因此不会误删页宽分隔线、表格边框或公式分数线。
+fn find_underlines(p: &PageWork) -> (HashSet<usize>, Vec<bool>) {
+    let mut remove_rules = HashSet::new();
+    let mut underlined = vec![false; p.items.len()];
+    if p.glyphs.rules.is_empty() {
+        return (remove_rules, underlined);
+    }
+    for (pi, (para, _)) in p.items.iter().enumerate() {
+        if para.cover.is_some() || para.glyphs.is_empty() {
+            continue;
+        }
+        let mut total_w = 0.0f32;
+        let mut covered_w = 0.0f32;
+        for line in &para.lines {
+            let lw = (line.x1 - line.x0).max(0.0);
+            total_w += lw;
+            let mut spans: Vec<(f32, f32)> = vec![];
+            let pad = line.size * 0.65;
+            for (ri, rule) in p.glyphs.rules.iter().enumerate() {
+                let h = rule.bbox[3] - rule.bbox[1];
+                let w = rule.bbox[2] - rule.bbox[0];
+                let mid_y = (rule.bbox[1] + rule.bbox[3]) * 0.5;
+                if h > (line.size * 0.25).max(2.2) {
+                    continue;
+                }
+                if mid_y < line.baseline - line.size * 0.42
+                    || mid_y > line.baseline + line.size * 0.08
+                {
+                    continue;
+                }
+                if rule.bbox[0] < line.x0 - pad || rule.bbox[2] > line.x1 + pad {
+                    continue;
+                }
+                let ov = rule.bbox[2].min(line.x1) - rule.bbox[0].max(line.x0);
+                if ov <= 0.0 || (ov < w * 0.5 && w > line.size) {
+                    continue;
+                }
+                // 若完全落在单个行内公式框内部，保留给公式
+                let in_formula = para.formulas.iter().any(|fm| {
+                    rule.bbox[0] >= fm.bbox[0] - 1.0
+                        && rule.bbox[2] <= fm.bbox[2] + 1.0
+                        && mid_y >= fm.bbox[1] - 1.0
+                        && mid_y <= fm.bbox[3] + 1.0
+                });
+                if in_formula {
+                    continue;
+                }
+                remove_rules.insert(ri);
+                spans.push((rule.bbox[0].max(line.x0), rule.bbox[2].min(line.x1)));
+            }
+            covered_w += merged_width(spans);
+        }
+        underlined[pi] = total_w > 0.0 && covered_w >= total_w * 0.80;
+    }
+    (remove_rules, underlined)
+}
+
+/// 生成一页的覆盖内容（译文 + 搬动后的公式 + 整段译文下划线）。
+fn overlay(
+    p: &PageWork,
+    fonts: &FontSet,
+    embedded: &[Option<Embedded>],
+    underlined: &[bool],
+) -> String {
     let mut s = String::new();
-    for (para, layout) in &p.items {
+    for (pi, (para, layout)) in p.items.iter().enumerate() {
         if let Some([r, g, b_]) = para.cover {
             // 扫描页：先用背景色盖住原文
             let b = para.bbox;
@@ -92,34 +177,70 @@ fn overlay(p: &PageWork, fonts: &FontSet, embedded: &[Option<Embedded>]) -> Stri
             s.push_str("0 Tr\n");
         }
         let mut cur_font: Option<(usize, String)> = None;
+        let mut line_spans: Vec<(f32, f32, f32)> = vec![]; // (baseline, x0, x1)
         for line in &layout.lines {
             let _ = writeln!(s, "{} Tc", f(line.char_spacing));
+            let mut lx0 = f32::MAX;
+            let mut lx1 = f32::MIN;
             for it in &line.items {
-                let Item::Text { x, size, text } = it else {
-                    continue;
-                };
-                let mut x = *x;
-                for run in fonts.shape(text) {
-                    let Some(Some(e)) = embedded.get(run.font) else {
-                        continue;
-                    };
-                    let key = (run.font, f(*size));
-                    if cur_font.as_ref() != Some(&key) {
-                        let _ = writeln!(s, "/ATF{} {} Tf", run.font, key.1);
-                        cur_font = Some(key);
+                match it {
+                    Item::Text { x, size, text } => {
+                        let start_x = *x;
+                        let mut x = start_x;
+                        for run in fonts.shape(text) {
+                            let Some(Some(e)) = embedded.get(run.font) else {
+                                continue;
+                            };
+                            let key = (run.font, f(*size));
+                            if cur_font.as_ref() != Some(&key) {
+                                let _ = writeln!(s, "/ATF{} {} Tf", run.font, key.1);
+                                cur_font = Some(key);
+                            }
+                            let hex: String = run
+                                .gids
+                                .iter()
+                                .map(|g| format!("{:04X}", e.remap.get(*g).unwrap_or(0)))
+                                .collect();
+                            let _ =
+                                writeln!(s, "1 0 0 1 {} {} Tm <{hex}> Tj", f(x), f(line.baseline));
+                            x += run.advances.iter().sum::<f32>() * size
+                                + line.char_spacing * run.gids.len() as f32;
+                        }
+                        if x > start_x {
+                            // 末字之后不含多余的 Tc
+                            let end_x = (x - line.char_spacing).max(start_x);
+                            lx0 = lx0.min(start_x);
+                            lx1 = lx1.max(end_x);
+                        }
                     }
-                    let hex: String = run
-                        .gids
-                        .iter()
-                        .map(|g| format!("{:04X}", e.remap.get(*g).unwrap_or(0)))
-                        .collect();
-                    let _ = writeln!(s, "1 0 0 1 {} {} Tm <{hex}> Tj", f(x), f(line.baseline));
-                    x += run.advances.iter().sum::<f32>() * size
-                        + line.char_spacing * run.gids.len() as f32;
+                    Item::Formula { x, index } => {
+                        if let Some(fm) = para.formulas.get(*index) {
+                            let fw = (fm.bbox[2] - fm.bbox[0]).max(0.0);
+                            lx0 = lx0.min(*x);
+                            lx1 = lx1.max(*x + fw);
+                        }
+                    }
                 }
+            }
+            if lx1 > lx0 + 0.5 {
+                line_spans.push((line.baseline, lx0, lx1));
             }
         }
         s.push_str("ET\n");
+        if underlined.get(pi).copied().unwrap_or(false) {
+            let uh = (layout.size * 0.06).clamp(0.45, 1.35);
+            for (baseline, lx0, lx1) in line_spans {
+                let uy = baseline - layout.size * 0.16 - uh;
+                let _ = write!(
+                    s,
+                    "q\n{color}{} {} {} {} re f\nQ\n",
+                    f(lx0),
+                    f(uy),
+                    f(lx1 - lx0),
+                    f(uh)
+                );
+            }
+        }
         // 公式：原字形按原字体、原颜色画到新位置
         for line in &layout.lines {
             for it in &line.items {
@@ -250,11 +371,12 @@ pub fn apply(
             .flat_map(|(para, _)| para.glyphs.iter())
             .map(|&i| (p.glyphs.glyphs[i].op, p.glyphs.glyphs[i].sub))
             .collect();
-        let ops = rewrite(&p.glyphs, &remove);
+        let (remove_rules, underlined) = find_underlines(p);
+        let ops = rewrite_with_rules(&p.glyphs, &remove, &remove_rules);
         let mut bytes = b"q\n".to_vec();
         bytes.extend(Content { operations: ops }.encode().unwrap_or_default());
         bytes.extend_from_slice(b"\nQ\n");
-        bytes.extend(overlay(p, fonts, embedded).into_bytes());
+        bytes.extend(overlay(p, fonts, embedded, &underlined).into_bytes());
         let mut res = page_resources(doc, p.page_id);
         let mut font_dict = match res.get(b"Font").ok().map(|o| crate::font::deref(doc, o)) {
             Some(Object::Dictionary(d)) => d.clone(),
@@ -404,4 +526,104 @@ pub fn make_dual(
 /// 只保留指定的页。
 pub fn keep_pages(doc: &mut Document, kids: Vec<ObjectId>) {
     set_pages(doc, kids);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::content::Rule;
+    use crate::layout::Kind;
+    use crate::paragraph::Line;
+
+    fn dummy_para(lines: Vec<Line>) -> Paragraph {
+        Paragraph {
+            page: 0,
+            kind: Kind::Text,
+            text: "hello".into(),
+            formulas: vec![],
+            glyphs: vec![0],
+            lines,
+            bbox: [100.0, 690.0, 300.0, 710.0],
+            size: 10.0,
+            color: Color::Rgb(0.0, 0.0, 1.0),
+            bold: false,
+            indent: 0.0,
+            floor: 680.0,
+            cover: None,
+        }
+    }
+
+    #[test]
+    fn detects_full_and_partial_underlines_and_keeps_dividers() {
+        let rules = vec![
+            // 0: 整段下划线（匹配第 0 段）
+            Rule {
+                paint_op: 1,
+                ops: vec![0],
+                total_subpaths: 1,
+                clipped: false,
+                bbox: [100.0, 698.0, 200.0, 698.8],
+            },
+            // 1: 行内局部链接下划线（仅覆盖第 1 段 25% 宽度）
+            Rule {
+                paint_op: 3,
+                ops: vec![2],
+                total_subpaths: 1,
+                clipped: false,
+                bbox: [250.0, 658.0, 300.0, 658.8],
+            },
+            // 2: 整页宽水平分隔线（远超行宽，不得误删）
+            Rule {
+                paint_op: 5,
+                ops: vec![4],
+                total_subpaths: 1,
+                clipped: false,
+                bbox: [50.0, 698.0, 550.0, 699.0],
+            },
+        ];
+        let pw = PageWork {
+            index: 0,
+            page_id: (1, 0),
+            glyphs: PageGlyphs {
+                ops: vec![],
+                glyphs: vec![],
+                fonts: vec![],
+                font_refs: HashMap::new(),
+                rules,
+            },
+            items: vec![
+                (
+                    dummy_para(vec![Line {
+                        baseline: 700.0,
+                        x0: 100.0,
+                        x1: 200.0,
+                        size: 10.0,
+                    }]),
+                    Layout {
+                        lines: vec![],
+                        size: 10.0,
+                        overflow: false,
+                    },
+                ),
+                (
+                    dummy_para(vec![Line {
+                        baseline: 660.0,
+                        x0: 100.0,
+                        x1: 300.0,
+                        size: 10.0,
+                    }]),
+                    Layout {
+                        lines: vec![],
+                        size: 10.0,
+                        overflow: false,
+                    },
+                ),
+            ],
+        };
+        let (removed, underlined) = find_underlines(&pw);
+        assert!(removed.contains(&0));
+        assert!(removed.contains(&1));
+        assert!(!removed.contains(&2));
+        assert_eq!(underlined, vec![true, false]);
+    }
 }

@@ -42,6 +42,9 @@ onMounted(async () => {
         router.push(r.mode === "ocr" ? "/screenshot" : "/qrcode");
       },
       (e) => message.warning(e),
+      (p) => {
+        router.push(p.mode === "ocr" ? "/screenshot" : "/qrcode");
+      },
     )),
   );
   // 设置加载后立即注册一次（首次运行时设置文件里还没有快捷键，需要用默认值），之后随修改重新注册

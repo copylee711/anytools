@@ -145,7 +145,7 @@ const outputName = (p: string) => (p.endsWith(".dual.pdf") ? t("translate.openDu
 <template>
   <section class="page">
     <header class="page-head row">
-      <div>
+      <div class="head-text">
         <h1>{{ t("translate.title") }}</h1>
         <p>{{ t("translate.desc") }}</p>
       </div>
@@ -155,7 +155,10 @@ const outputName = (p: string) => (p.endsWith(".dual.pdf") ? t("translate.openDu
           <template #icon><AppIcon name="open" :size="16" /></template>
           {{ t("task.addFiles") }}
         </NButton>
-        <NButton v-if="task.running" type="error" secondary @click="stop">{{ t("task.stop") }}</NButton>
+        <NButton v-if="task.running" type="error" @click="stop">
+          <template #icon><AppIcon name="stop" :size="14" /></template>
+          {{ t("task.stop") }}
+        </NButton>
         <NButton v-else type="primary" :disabled="!canStart" @click="start">
           <template #icon><AppIcon name="translate" :size="16" /></template>
           {{ t("translate.start") }}
@@ -166,15 +169,26 @@ const outputName = (p: string) => (p.endsWith(".dual.pdf") ? t("translate.openDu
     <div class="workspace">
       <div class="card files" :class="{ hovering }">
         <button v-if="!task.files.length" class="empty" @click="pick">
-          <AppIcon name="translate" :size="34" />
+          <div class="empty-icon">
+            <AppIcon name="translate" :size="28" />
+          </div>
           <strong>{{ t("translate.empty") }}</strong>
           <small>{{ t("translate.emptyHint") }}</small>
         </button>
-        <div v-for="(f, i) in task.files" v-else :key="f.path" class="file">
+        <div
+          v-for="(f, i) in task.files"
+          v-else
+          :key="f.path"
+          class="file"
+          :class="{ active: !['waiting', 'done', 'failed'].includes(f.stage) }"
+        >
           <div class="file-head">
-            <AppIcon name="document" :size="18" />
+            <span class="file-icon" :class="f.stage">
+              <AppIcon name="document" :size="16" />
+            </span>
             <span class="name" :title="f.path">{{ f.name }}</span>
             <span class="grow" />
+            <span v-if="!['waiting', 'done', 'failed'].includes(f.stage)" class="pct">{{ percent(f) }}%</span>
             <NButton
               v-if="!task.running"
               size="tiny"
@@ -191,7 +205,8 @@ const outputName = (p: string) => (p.endsWith(".dual.pdf") ? t("translate.openDu
             :percentage="percent(f)"
             :status="f.stage === 'failed' ? 'error' : f.stage === 'done' ? 'success' : 'default'"
             :show-indicator="false"
-            :height="4"
+            :height="5"
+            :border-radius="4"
           />
           <div class="file-foot">
             <small class="stage" :class="f.stage">{{
@@ -199,7 +214,7 @@ const outputName = (p: string) => (p.endsWith(".dual.pdf") ? t("translate.openDu
             }}</small>
             <span class="grow" />
             <template v-if="f.stage === 'done'">
-              <NButton v-for="p in f.outputs" :key="p" size="tiny" secondary @click="openPath(p)">
+              <NButton v-for="p in f.outputs" :key="p" size="tiny" secondary type="primary" @click="openPath(p)">
                 {{ outputName(p) }}
               </NButton>
               <NButton size="tiny" quaternary @click="revealItemInDir(f.outputs[0] ?? f.path)">
@@ -213,10 +228,10 @@ const outputName = (p: string) => (p.endsWith(".dual.pdf") ? t("translate.openDu
       <aside class="options">
         <Group>
           <Row :label="t('translate.model')">
-            <NButton size="small" quaternary @click="router.push('/ai')">
-              <span :class="{ missing: !model }">{{ model ?? t("translate.noModel") }}</span>
-              <template #icon><AppIcon name="sparkle" :size="14" /></template>
-            </NButton>
+            <button type="button" class="model-chip" :class="{ missing: !model }" @click="router.push('/ai')">
+              <AppIcon name="sparkle" :size="13" />
+              <span>{{ model ?? t("translate.noModel") }}</span>
+            </button>
           </Row>
           <Row :label="t('translate.from')">
             <NSelect v-model:value="o.sourceLang" :options="langOptions" size="small" style="width: 150px" />
@@ -332,33 +347,35 @@ const outputName = (p: string) => (p.endsWith(".dual.pdf") ? t("translate.openDu
 <style scoped>
 .row {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+}
+.head-text {
+  min-width: 0;
 }
 .actions {
   display: flex;
+  align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
+  margin-left: auto;
 }
 .workspace {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 340px;
-  gap: 16px;
-}
-.card {
-  background: var(--c-surface);
-  border: 1px solid var(--c-border);
-  border-radius: 12px;
+  grid-template-columns: minmax(0, 1fr) 336px;
+  gap: 14px;
 }
 .files {
   overflow: auto;
-  padding: 8px;
+  padding: 10px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  transition: border-color 0.15s;
+  gap: 8px;
+  transition: border-color 0.15s ease;
 }
 .files.hovering {
   border-color: var(--c-primary);
@@ -366,43 +383,101 @@ const outputName = (p: string) => (p.endsWith(".dual.pdf") ? t("translate.openDu
 }
 .empty {
   flex: 1;
+  margin: 2px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  border: 0;
-  background: transparent;
+  gap: 10px;
+  border: 1.5px dashed var(--c-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--c-surface-2);
   color: var(--c-text-2);
   font: inherit;
   cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    background 0.15s ease;
+}
+.empty:hover {
+  border-color: var(--c-primary);
+  background: color-mix(in srgb, var(--c-primary) 4%, var(--c-surface-2));
+}
+.empty-icon {
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+  display: grid;
+  place-items: center;
+  background: var(--c-primary-soft);
+  color: var(--c-primary);
 }
 .empty strong {
   color: var(--c-text);
-  font-size: 15px;
+  font-size: 14.5px;
+  font-weight: 600;
 }
 .empty small {
-  font-size: 12px;
+  font-size: 12.5px;
 }
 .file {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 10px 12px;
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--c-text) 3%, transparent);
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 11px;
+  background: var(--c-surface-2);
+  border: 1px solid var(--c-border);
+  transition:
+    border-color 0.15s ease,
+    background 0.15s ease;
+}
+.file.active {
+  border-color: color-mix(in srgb, var(--c-primary) 32%, var(--c-border));
+  background: color-mix(in srgb, var(--c-primary) 3%, var(--c-surface));
 }
 .file-head {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
+  min-width: 0;
+}
+.file-icon {
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--c-text) 6%, transparent);
+  color: var(--c-text-2);
+}
+.file-icon.done {
+  background: var(--c-success-soft);
+  color: var(--c-success);
+}
+.file-icon.failed {
+  background: var(--c-danger-soft);
+  color: var(--c-danger);
+}
+.file.active .file-icon {
+  background: var(--c-primary-soft);
+  color: var(--c-primary);
 }
 .name {
-  font-size: 13px;
-  font-weight: 500;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--c-text);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.pct {
+  flex: none;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--c-primary);
 }
 .grow {
   flex: 1;
@@ -410,6 +485,7 @@ const outputName = (p: string) => (p.endsWith(".dual.pdf") ? t("translate.openDu
 .file-foot {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
   min-height: 22px;
 }
@@ -418,23 +494,59 @@ const outputName = (p: string) => (p.endsWith(".dual.pdf") ? t("translate.openDu
   color: var(--c-text-2);
 }
 .stage.failed {
-  color: #d70015;
+  color: var(--c-danger);
 }
 .stage.done {
-  color: #248a3d;
+  color: var(--c-success);
 }
 .options {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 14px;
   overflow: auto;
-  padding-bottom: 4px;
+  padding: 0 2px 4px 0;
 }
 .inline {
   display: flex;
   gap: 6px;
+  width: 100%;
 }
-.missing {
-  color: #d70015;
+.model-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 210px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--c-border);
+  background: var(--c-surface-2);
+  color: var(--c-text);
+  font: 500 12.5px/1.3 var(--font-ui);
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    background 0.15s ease,
+    color 0.15s ease;
+}
+.model-chip svg {
+  flex: none;
+  color: var(--c-primary);
+}
+.model-chip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.model-chip:hover {
+  border-color: var(--c-primary);
+  background: var(--c-primary-soft);
+}
+.model-chip.missing {
+  border-color: color-mix(in srgb, var(--c-danger) 35%, transparent);
+  background: var(--c-danger-soft);
+  color: var(--c-danger);
+}
+.model-chip.missing svg {
+  color: var(--c-danger);
 }
 </style>

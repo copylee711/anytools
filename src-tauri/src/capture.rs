@@ -50,6 +50,14 @@ pub struct CaptureState {
     last: Mutex<Option<Region>>,
 }
 
+/// 截图框选完成后立即发给主窗口，用于马上展示裁剪图和识别中状态（事件名 `capture-processing`）。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CaptureProcessing {
+    pub mode: Mode,
+    pub image: String,
+}
+
 /// 发给主窗口的识别结果（事件名 `capture-result`）。
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -247,8 +255,7 @@ fn close_overlays(app: &AppHandle) {
     }
 }
 
-fn cleanup(app: &AppHandle) -> Vec<Shot> {
-    close_overlays(app);
+fn take_shots(app: &AppHandle) -> Vec<Shot> {
     let state = app.state::<CaptureState>();
     state
         .shots
@@ -257,7 +264,7 @@ fn cleanup(app: &AppHandle) -> Vec<Shot> {
         .unwrap_or_default()
 }
 
-fn restore_main(app: &AppHandle, pop: bool) {
+fn restore_main(app: &AppHandle, pop: bool) -> bool {
     let was = app
         .state::<CaptureState>()
         .main_was_visible
@@ -267,18 +274,17 @@ fn restore_main(app: &AppHandle, pop: bool) {
     if let Some(w) = app.get_webview_window("main")
         && (pop || was)
     {
-        let _ = w.unminimize();
-        let _ = w.show();
-        if pop {
-            let _ = w.set_focus();
-        }
+        crate::bring_to_front(&w);
+        return true;
     }
+    false
 }
 
-/// 取消截图。
+/// 取消截图。先恢复主窗口再销毁遮罩，确保 Windows 将前台焦点无缝交还给主窗口。
 pub fn cancel(app: &AppHandle) {
-    cleanup(app);
+    let _ = take_shots(app);
     restore_main(app, false);
+    close_overlays(app);
 }
 
 /// 选区（遮罩页面的 CSS 像素）与页面视口尺寸。
@@ -295,12 +301,20 @@ pub struct Selection {
 }
 
 /// 完成框选：裁剪并识别。
+///
+/// 关键顺序：在销毁遮罩窗口**之前**先唤出并聚焦主窗口，让当前进程保有的前台焦点权限
+/// 直接转移给主窗口（否则遮罩销毁后系统会把焦点交回其他程序，几秒后识别完成再 `set_focus`
+/// 会被 Windows 前台锁拦截）。
 pub fn finish(app: &AppHandle, sel: Selection) -> Result<(), String> {
-    let shots = cleanup(app);
-    let shot = shots
-        .into_iter()
-        .find(|s| s.monitor == sel.monitor)
-        .ok_or("截图已失效")?;
+    let shots = take_shots(app);
+    let shot = match shots.into_iter().find(|s| s.monitor == sel.monitor) {
+        Some(s) => s,
+        None => {
+            restore_main(app, false);
+            close_overlays(app);
+            return Err("截图已失效".into());
+        }
+    };
     let (iw, ih) = shot.image.dimensions();
     let sx = iw as f64 / sel.view_width.max(1.0);
     let sy = ih as f64 / sel.view_height.max(1.0);
@@ -318,7 +332,18 @@ pub fn finish(app: &AppHandle, sel: Selection) -> Result<(), String> {
         .lock()
         .map(|m| *m)
         .unwrap_or_default();
-    recognize_and_report(app, crop, mode);
+    let ss = shot_settings(app);
+    let png = save_crop_png(app, &crop);
+    let _ = app.emit(
+        "capture-processing",
+        CaptureProcessing {
+            mode,
+            image: png.display().to_string(),
+        },
+    );
+    let restored = restore_main(app, ss.pop_main_window);
+    close_overlays(app);
+    recognize_and_report_with_png(app, crop, png, mode, restored);
     Ok(())
 }
 
@@ -377,19 +402,41 @@ pub fn from_bytes(app: &AppHandle, bytes: &[u8], mode: Mode) -> Result<(), Strin
     Ok(())
 }
 
+fn save_crop_png(app: &AppHandle, img: &RgbaImage) -> PathBuf {
+    let png = temp_dir(app).join(format!(
+        "crop-{}.png",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0)
+    ));
+    let _ = save_png(img, &png);
+    png
+}
+
 /// 在后台线程识别，完成后发事件、复制、唤出主窗口。
 fn recognize_and_report(app: &AppHandle, img: RgbaImage, mode: Mode) {
+    let png = save_crop_png(app, &img);
+    let _ = app.emit(
+        "capture-processing",
+        CaptureProcessing {
+            mode,
+            image: png.display().to_string(),
+        },
+    );
+    recognize_and_report_with_png(app, img, png, mode, false);
+}
+
+fn recognize_and_report_with_png(
+    app: &AppHandle,
+    img: RgbaImage,
+    png: PathBuf,
+    mode: Mode,
+    already_restored: bool,
+) {
     let app = app.clone();
     std::thread::spawn(move || {
         let ss = shot_settings(&app);
-        let png = temp_dir(&app).join(format!(
-            "crop-{}.png",
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_millis())
-                .unwrap_or(0)
-        ));
-        let _ = save_png(&img, &png);
         let rgb: RgbImage = image::DynamicImage::ImageRgba8(img).to_rgb8();
         let mut result = CaptureResult {
             mode,
@@ -436,7 +483,9 @@ fn recognize_and_report(app: &AppHandle, img: RgbaImage, mode: Mode) {
             let _ = cb.set_text(result.text.clone());
         }
         let _ = app.emit("capture-result", result);
-        restore_main(&app, ss.pop_main_window);
+        if !already_restored || ss.pop_main_window {
+            restore_main(&app, ss.pop_main_window);
+        }
     });
 }
 

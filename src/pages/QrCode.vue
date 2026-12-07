@@ -14,6 +14,8 @@ import { usePasteImage } from "../composables/usePasteImage";
 import { captureStart, clipboardRecognize, type QrCode, recognizeImageBytes, useCapture } from "../stores/capture";
 import { useSettings } from "../stores/settings";
 
+defineProps<{ embedded?: boolean }>();
+
 const { t } = useI18n();
 const message = useMessage();
 const settings = useSettings();
@@ -121,14 +123,13 @@ usePasteImage(
 </script>
 
 <template>
-  <section class="page">
-    <header class="page-head row">
-      <div>
-        <slot name="title">
-          <h1>{{ t("qrcode.title") }}</h1>
-          <p>{{ t("qrcode.desc") }}</p>
-        </slot>
-      </div>
+  <section :class="embedded ? 'subpage' : 'page'">
+    <header v-if="!embedded" class="page-head">
+      <h1>{{ t("qrcode.title") }}</h1>
+      <p>{{ t("qrcode.desc") }}</p>
+    </header>
+
+    <div class="bar">
       <Segmented
         v-model="tab"
         :options="[
@@ -136,21 +137,24 @@ usePasteImage(
           { label: t('qrcode.write'), value: 'write' },
         ]"
       />
-    </header>
+      <div v-if="tab === 'read'" class="toolbar">
+        <NButton size="small" @click="pick">
+          <template #icon><AppIcon name="open" :size="15" /></template>
+          {{ t("screenshot.open") }}
+        </NButton>
+        <NButton size="small" @click="call(() => clipboardRecognize('qrcode'))">
+          <template #icon><AppIcon name="paste" :size="15" /></template>
+          {{ t("screenshot.paste") }}
+        </NButton>
+        <NButton size="small" type="primary" @click="call(() => captureStart('qrcode'))">
+          <template #icon><AppIcon name="scan" :size="15" /></template>
+          {{ t("screenshot.capture") }}
+        </NButton>
+      </div>
+    </div>
 
     <div v-if="tab === 'read'" class="workspace">
       <div class="left">
-        <div class="toolbar">
-          <NButton type="primary" @click="call(() => captureStart('qrcode'))">
-            <template #icon><AppIcon name="scan" :size="16" /></template>
-            {{ t("screenshot.capture") }}
-          </NButton>
-          <NButton @click="call(() => clipboardRecognize('qrcode'))">{{ t("screenshot.paste") }}</NButton>
-          <NButton @click="pick">
-            <template #icon><AppIcon name="open" :size="16" /></template>
-            {{ t("screenshot.open") }}
-          </NButton>
-        </div>
         <div class="card viewer">
           <img v-if="image" :src="image" alt="" />
           <div v-else class="placeholder">
@@ -242,18 +246,27 @@ usePasteImage(
 </template>
 
 <style scoped>
-.row {
+.subpage {
+  flex: 1;
+  min-height: 0;
   display: flex;
-  align-items: flex-end;
+  flex-direction: column;
+  gap: 12px;
+}
+.bar {
+  flex: none;
+  display: flex;
+  align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  flex-wrap: wrap;
+  gap: 8px 12px;
 }
 .workspace {
   flex: 1;
   min-height: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr) 320px;
-  gap: 16px;
+  gap: 14px;
 }
 .left {
   display: flex;
@@ -263,7 +276,10 @@ usePasteImage(
 }
 .toolbar {
   display: flex;
+  align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
+  margin-left: auto;
 }
 .viewer {
   flex: 1;

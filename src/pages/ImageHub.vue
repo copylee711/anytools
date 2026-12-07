@@ -1,8 +1,5 @@
 <script setup lang="ts">
-// 图片识别：截图识别、批量图片、二维码合在一页，顶部切换模式；各模式的状态切换后保留。
-//
-// 标题与模式切换固定在外层（不随子页面重建），子页面标题行放一个等大的隐形占位；
-// 这样切换时分段控件的滑块平滑移动，描述与内容一起淡入淡出。
+// 图片识别：截图识别、批量图片、二维码合在一页，顶部固定标题与模式切换，子视图状态切换后保留。
 import { computed } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useI18n } from "vue-i18n";
@@ -36,53 +33,54 @@ const options = computed(() => modes.map((m) => ({ label: t(`imageHub.modes.${m}
 </script>
 
 <template>
-  <div class="hub">
-    <Transition name="mode" mode="out-in">
-      <KeepAlive>
-        <component :is="pages[mode]" :key="mode">
-          <template #title>
-            <!-- 占位：撑出与真实标题相同的高度，真实标题在外层 -->
-            <div class="title placeholder" aria-hidden="true">
-              <h1>{{ t("nav.image") }}</h1>
-              <Segmented :model-value="mode" :options="options" />
-            </div>
-            <p>{{ t(descKey[mode]) }}</p>
-          </template>
-        </component>
-      </KeepAlive>
-    </Transition>
-
-    <div class="hub-title page-head">
-      <div class="title">
+  <section class="hub">
+    <header class="hub-head page-head">
+      <div class="hub-title">
         <h1>{{ t("nav.image") }}</h1>
         <Segmented v-model="mode" :options="options" />
       </div>
+      <p class="hub-desc">{{ t(descKey[mode]) }}</p>
+    </header>
+
+    <div class="hub-body">
+      <Transition name="mode" mode="out-in">
+        <KeepAlive>
+          <component :is="pages[mode]" :key="mode" embedded />
+        </KeepAlive>
+      </Transition>
     </div>
-  </div>
+  </section>
 </template>
 
 <style scoped>
 .hub {
-  position: relative;
   height: 100%;
+  display: flex;
+  flex-direction: column;
+  padding: 2px 24px 20px;
+  gap: 12px;
+  overflow: hidden;
 }
-/* 与 .page 的内边距对齐，盖在子页面标题占位上 */
+.hub-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
 .hub-title {
-  position: absolute;
-  top: 4px;
-  left: 26px;
-  z-index: 1;
-}
-.title {
   display: flex;
   align-items: center;
-  gap: 16px;
+  flex-wrap: wrap;
+  gap: 14px;
 }
-.title h1 {
+.hub-desc {
   margin: 0;
 }
-.placeholder {
-  visibility: hidden;
+.hub-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
 }
 .mode-enter-active,
 .mode-leave-active {

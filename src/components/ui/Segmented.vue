@@ -24,31 +24,38 @@ const model = defineModel<T>({ required: true });
 <style scoped>
 .seg {
   display: inline-flex;
-  padding: 2px;
+  padding: 3px;
   gap: 2px;
-  border-radius: 9px;
-  background: color-mix(in srgb, var(--c-text) 7%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--c-text) 6%, transparent);
+  border: 1px solid color-mix(in srgb, var(--c-text) 4%, transparent);
 }
 .seg button {
   border: 0;
   background: transparent;
-  color: var(--c-text);
+  color: var(--c-text-2);
   font: inherit;
-  font-size: 13px;
+  font-size: 12.5px;
+  font-weight: 500;
   padding: 4px 12px;
   border-radius: 7px;
   cursor: pointer;
   white-space: nowrap;
   transition:
-    background 0.15s,
-    box-shadow 0.15s;
+    background 0.15s ease,
+    color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+.seg button:hover:not(.on):not(:disabled) {
+  color: var(--c-text);
 }
 .seg button.on {
   background: var(--c-surface);
+  color: var(--c-text);
   font-weight: 600;
   box-shadow:
-    0 1px 3px rgba(0, 0, 0, 0.12),
-    0 0 0 0.5px rgba(0, 0, 0, 0.04);
+    0 1px 3px rgba(15, 23, 42, 0.12),
+    0 0 0 1px var(--c-border);
 }
 .seg.disabled {
   opacity: 0.5;

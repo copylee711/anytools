@@ -18,24 +18,24 @@ defineProps<{ title?: string; footer?: string }>();
   gap: 6px;
 }
 h3 {
-  margin: 0 0 0 14px;
-  font-size: 12px;
-  font-weight: 500;
-  text-transform: uppercase;
-  letter-spacing: 0.02em;
+  margin: 0 0 0 4px;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
   color: var(--c-text-2);
 }
 .rows {
   background: var(--c-surface);
   border-radius: 12px;
   overflow: hidden;
-  border: 0.5px solid var(--c-border);
+  border: 1px solid var(--c-border);
+  box-shadow: var(--shadow-sm);
 }
 .rows > :deep(.row + .row) {
-  border-top: 0.5px solid var(--c-border);
+  border-top: 1px solid var(--c-border);
 }
 .footer {
-  margin: 0 14px;
+  margin: 0 4px;
   font-size: 12px;
   color: var(--c-text-2);
   line-height: 1.5;

@@ -131,6 +131,21 @@ impl Glyph {
     }
 }
 
+/// 页面中的一条水平细线或细长矩形（如下划线、删除线、分隔线）。
+#[derive(Debug, Clone)]
+pub struct Rule {
+    /// 所在路径绘制操作（`f`/`f*`/`F`/`S`/`s`/`B`/`B*`/`b`/`b*`）的序号。
+    pub paint_op: usize,
+    /// 构成该子路径的构造操作序号（不含 `paint_op`）。
+    pub ops: Vec<usize>,
+    /// 该绘制操作包含的子路径总数。
+    pub total_subpaths: usize,
+    /// 绘制操作前是否有 `W`/`W*` 裁剪。
+    pub clipped: bool,
+    /// 用户空间外接框 `[x0, y0, x1, y1]`（描边时已计入线宽）。
+    pub bbox: [f32; 4],
+}
+
 /// 一页的解释结果。
 pub struct PageGlyphs {
     pub ops: Vec<Operation>,
@@ -138,11 +153,14 @@ pub struct PageGlyphs {
     pub fonts: Vec<FontInfo>,
     /// 页面级字体资源名 → 字体对象（重新绘制公式字形时引用）。
     pub font_refs: HashMap<Vec<u8>, Object>,
+    /// 页面级水平细线 / 细长矩形（用于清理被删原文的孤立下划线）。
+    pub rules: Vec<Rule>,
 }
 
 #[derive(Clone)]
 struct GState {
     ctm: Matrix,
+    line_width: f32,
     fill: Color,
     fill_space: Vec<u8>,
     // 文本状态（随 q/Q 保存）
@@ -161,6 +179,7 @@ impl Default for GState {
     fn default() -> Self {
         Self {
             ctm: IDENTITY,
+            line_width: 1.0,
             fill: Color::default(),
             fill_space: b"DeviceGray".to_vec(),
             tc: 0.0,
@@ -176,11 +195,30 @@ impl Default for GState {
     }
 }
 
+struct Subpath {
+    ops: Vec<usize>,
+    points: Vec<(f32, f32)>,
+    has_curve: bool,
+    is_rect: bool,
+}
+
+fn is_axis_aligned_rect(points: &[(f32, f32)], x0: f32, y0: f32, x1: f32, y1: f32) -> bool {
+    if !(4..=5).contains(&points.len()) {
+        return false;
+    }
+    let eps = 0.2;
+    points.iter().all(|&(x, y)| {
+        ((x - x0).abs() <= eps || (x - x1).abs() <= eps)
+            && ((y - y0).abs() <= eps || (y - y1).abs() <= eps)
+    })
+}
+
 struct Interp<'a> {
     doc: &'a Document,
     fonts: Vec<FontInfo>,
     font_ids: HashMap<ObjectId, usize>,
     glyphs: Vec<Glyph>,
+    rules: Vec<Rule>,
     /// 防止 Form XObject 递归引用。
     form_stack: HashSet<ObjectId>,
 }
@@ -228,6 +266,9 @@ impl<'a> Interp<'a> {
         let mut stack: Vec<GState> = vec![];
         let mut tm = IDENTITY;
         let mut tlm = IDENTITY;
+        let mut subpaths: Vec<Subpath> = vec![];
+        let mut has_clip = false;
+        let track_paths = top_op.is_none();
         for (idx, op) in ops.iter().enumerate() {
             let o = &op.operands;
             let n = nums(o);
@@ -240,6 +281,104 @@ impl<'a> Interp<'a> {
                 }
                 "cm" if n.len() == 6 => {
                     gs.ctm = mul(&[n[0], n[1], n[2], n[3], n[4], n[5]], &gs.ctm);
+                }
+                "w" if !n.is_empty() => gs.line_width = n[0].abs(),
+                "m" if track_paths && n.len() >= 2 => {
+                    subpaths.push(Subpath {
+                        ops: vec![idx],
+                        points: vec![apply(&gs.ctm, n[0], n[1])],
+                        has_curve: false,
+                        is_rect: false,
+                    });
+                }
+                "l" if track_paths && n.len() >= 2 => {
+                    if let Some(sp) = subpaths.last_mut() {
+                        sp.ops.push(idx);
+                        sp.points.push(apply(&gs.ctm, n[0], n[1]));
+                    }
+                }
+                "c" | "v" | "y" if track_paths => {
+                    if let Some(sp) = subpaths.last_mut() {
+                        sp.ops.push(idx);
+                        sp.has_curve = true;
+                    }
+                }
+                "h" if track_paths => {
+                    if let Some(sp) = subpaths.last_mut() {
+                        sp.ops.push(idx);
+                    }
+                }
+                "re" if track_paths && n.len() >= 4 => {
+                    let (x, y, w, h) = (n[0], n[1], n[2], n[3]);
+                    subpaths.push(Subpath {
+                        ops: vec![idx],
+                        points: vec![
+                            apply(&gs.ctm, x, y),
+                            apply(&gs.ctm, x + w, y),
+                            apply(&gs.ctm, x + w, y + h),
+                            apply(&gs.ctm, x, y + h),
+                        ],
+                        has_curve: false,
+                        is_rect: true,
+                    });
+                }
+                "W" | "W*" if track_paths => has_clip = true,
+                "n" if track_paths => {
+                    subpaths.clear();
+                    has_clip = false;
+                }
+                "S" | "s" | "f" | "F" | "f*" | "B" | "B*" | "b" | "b*" if track_paths => {
+                    let is_stroke =
+                        matches!(op.operator.as_str(), "S" | "s" | "B" | "B*" | "b" | "b*");
+                    let is_fill = matches!(
+                        op.operator.as_str(),
+                        "f" | "F" | "f*" | "B" | "B*" | "b" | "b*"
+                    );
+                    let total_subpaths = subpaths.len();
+                    let sx = (gs.ctm[0] * gs.ctm[0] + gs.ctm[1] * gs.ctm[1]).sqrt();
+                    let sy = (gs.ctm[2] * gs.ctm[2] + gs.ctm[3] * gs.ctm[3]).sqrt();
+                    let sw = gs.line_width.max(0.2) * ((sx + sy) * 0.5);
+                    for sp in subpaths.drain(..) {
+                        if sp.has_curve || sp.points.len() < 2 {
+                            continue;
+                        }
+                        let mut x0 = f32::MAX;
+                        let mut y0 = f32::MAX;
+                        let mut x1 = f32::MIN;
+                        let mut y1 = f32::MIN;
+                        for &(px, py) in &sp.points {
+                            x0 = x0.min(px);
+                            y0 = y0.min(py);
+                            x1 = x1.max(px);
+                            y1 = y1.max(py);
+                        }
+                        let ok = if is_fill {
+                            sp.is_rect || is_axis_aligned_rect(&sp.points, x0, y0, x1, y1)
+                        } else {
+                            // 仅描边：单条水平线段或细矩形
+                            (sp.points.len() <= 3 && (y1 - y0) <= 0.5)
+                                || (sp.is_rect && (y1 - y0) <= 2.5)
+                        };
+                        if !ok {
+                            continue;
+                        }
+                        if is_stroke {
+                            y0 -= sw * 0.5;
+                            y1 += sw * 0.5;
+                        }
+                        let h = y1 - y0;
+                        let w = x1 - x0;
+                        if h > 0.0 && h <= 4.0 && w >= h && w >= 1.0 {
+                            self.rules.push(Rule {
+                                paint_op: idx,
+                                ops: sp.ops,
+                                total_subpaths,
+                                clipped: has_clip,
+                                bbox: [x0, y0, x1, y1],
+                            });
+                        }
+                    }
+                    has_clip = false;
                 }
                 "BT" => {
                     tm = IDENTITY;
@@ -517,6 +656,7 @@ pub fn extract(doc: &Document, page_id: ObjectId) -> PageGlyphs {
         fonts: vec![],
         font_ids: HashMap::new(),
         glyphs: vec![],
+        rules: vec![],
         form_stack: HashSet::new(),
     };
     it.run(&ops, &res, IDENTITY, None);
@@ -528,11 +668,45 @@ pub fn extract(doc: &Document, page_id: ObjectId) -> PageGlyphs {
         glyphs: it.glyphs,
         fonts: it.fonts,
         font_refs,
+        rules: it.rules,
     }
 }
 
 /// 删除指定字形后的内容流操作。`remove` 为 (操作序号, 字形序号)；只改写页面级文字操作。
 pub fn rewrite(pg: &PageGlyphs, remove: &HashSet<(usize, usize)>) -> Vec<Operation> {
+    rewrite_with_rules(pg, remove, &HashSet::new())
+}
+
+/// 删除指定字形与指定水平细线（如下划线）后的内容流操作。
+///
+/// - 整条绘制操作下的全部子路径都要删除时，将绘制操作改为 `n`（保留可能存在的 `W`/`W*` 裁剪）；
+/// - 仅删除部分子路径且无裁剪时，移除对应子路径的构造操作，保留其余子路径。
+pub fn rewrite_with_rules(
+    pg: &PageGlyphs,
+    remove: &HashSet<(usize, usize)>,
+    remove_rules: &HashSet<usize>,
+) -> Vec<Operation> {
+    let mut noop_paint: HashSet<usize> = HashSet::new();
+    let mut skip_ops: HashSet<usize> = HashSet::new();
+    if !remove_rules.is_empty() {
+        let mut by_paint: HashMap<usize, Vec<&Rule>> = HashMap::new();
+        for &ri in remove_rules {
+            if let Some(r) = pg.rules.get(ri) {
+                by_paint.entry(r.paint_op).or_default().push(r);
+            }
+        }
+        for (paint_op, list) in by_paint {
+            let total = list[0].total_subpaths;
+            let clipped = list[0].clipped;
+            if list.len() >= total {
+                noop_paint.insert(paint_op);
+            } else if !clipped {
+                for r in list {
+                    skip_ops.extend(&r.ops);
+                }
+            }
+        }
+    }
     // 按操作分组：哪些字形要删
     let mut by_op: HashMap<usize, Vec<&Glyph>> = HashMap::new();
     for g in &pg.glyphs {
@@ -542,6 +716,13 @@ pub fn rewrite(pg: &PageGlyphs, remove: &HashSet<(usize, usize)>) -> Vec<Operati
     }
     let mut out = Vec::with_capacity(pg.ops.len());
     for (idx, op) in pg.ops.iter().enumerate() {
+        if skip_ops.contains(&idx) {
+            continue;
+        }
+        if noop_paint.contains(&idx) {
+            out.push(Operation::new("n", vec![]));
+            continue;
+        }
         let Some(gl) = by_op.get(&idx) else {
             out.push(op.clone());
             continue;
@@ -736,5 +917,55 @@ mod tests {
         assert_eq!(text, "Hi x!A");
         let bang = pg2.glyphs.iter().find(|g| g.text == "!").unwrap();
         assert!((bang.trm[4] - 136.0).abs() < 1e-3, "{:?}", bang.trm);
+    }
+
+    #[test]
+    fn extracts_and_removes_underline_rules() {
+        let mut doc = Document::with_version("1.5");
+        let font_id = doc.add_object(dictionary! {
+            "Type" => "Font",
+            "Subtype" => "Type1",
+            "BaseFont" => "Test-Regular",
+            "FirstChar" => 32,
+            "Widths" => (32..127).map(|_| Object::Integer(500)).collect::<Vec<_>>(),
+            "Encoding" => "WinAnsiEncoding",
+        });
+        // 包含：1) 填充细矩形下划线（re f）；2) 描边下划线（m l S）；3) 合并路径中的两条线（删其一留其一）
+        let content = concat!(
+            "BT /F1 10 Tf 1 0 0 1 100 700 Tm (Link) Tj ET\n",
+            "0 0 1 rg 100 698 20 0.8 re f\n",
+            "0.6 w 100 680 m 140 680 l S\n",
+            "100 660 20 0.8 re 100 600 400 1 re f\n",
+        )
+        .as_bytes()
+        .to_vec();
+        let cid = doc.add_object(Stream::new(Dictionary::new(), content));
+        let pages_id = doc.new_object_id();
+        let page_id = doc.add_object(dictionary! {
+            "Type" => "Page",
+            "Parent" => pages_id,
+            "MediaBox" => vec![0.into(), 0.into(), 612.into(), 792.into()],
+            "Contents" => cid,
+            "Resources" => dictionary! { "Font" => dictionary! { "F1" => font_id } },
+        });
+        doc.objects.insert(
+            pages_id,
+            Object::Dictionary(
+                dictionary! { "Type" => "Pages", "Kids" => vec![page_id.into()], "Count" => 1 },
+            ),
+        );
+        let catalog = doc.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages_id });
+        doc.trailer.set("Root", catalog);
+
+        let pg = extract(&doc, page_id);
+        assert_eq!(pg.rules.len(), 4);
+        // 删掉前 3 条细线（填充矩形、描边线、合并路径里的第一条），保留第 4 条页宽分隔线
+        let remove_rules: HashSet<usize> = [0, 1, 2].into_iter().collect();
+        let ops = rewrite_with_rules(&pg, &HashSet::new(), &remove_rules);
+        let bytes = Content { operations: ops }.encode().unwrap();
+        doc.change_page_content(page_id, bytes).unwrap();
+        let pg2 = extract(&doc, page_id);
+        assert_eq!(pg2.rules.len(), 1);
+        assert!((pg2.rules[0].bbox[2] - pg2.rules[0].bbox[0] - 400.0).abs() < 1e-2);
     }
 }

@@ -46,7 +46,7 @@ const close = () => inTauri && getCurrentWindow().close();
 
 <style scoped>
 .titlebar {
-  height: 40px;
+  height: 36px;
   flex: none;
   display: flex;
   align-items: center;
@@ -60,7 +60,7 @@ const close = () => inTauri && getCurrentWindow().close();
   -webkit-app-region: no-drag;
 }
 .ctl {
-  width: 46px;
+  width: 44px;
   height: 100%;
   display: grid;
   place-items: center;

@@ -18,9 +18,9 @@ defineProps<{ label: string; hint?: string; stacked?: boolean }>();
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 12px;
   min-height: 44px;
-  padding: 7px 14px;
+  padding: 8px 14px;
 }
 .row.stacked {
   flex-direction: column;
@@ -34,18 +34,23 @@ defineProps<{ label: string; hint?: string; stacked?: boolean }>();
   min-width: 0;
 }
 .label span {
-  font-size: 14px;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--c-text);
 }
 .label small {
   font-size: 12px;
   color: var(--c-text-2);
-  margin-top: 1px;
+  margin-top: 2px;
+  line-height: 1.4;
 }
 .control {
   display: flex;
   align-items: center;
   gap: 8px;
   flex-shrink: 0;
+  max-width: 100%;
+  min-width: 0;
 }
 .row.stacked .control {
   flex-wrap: wrap;

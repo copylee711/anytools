@@ -132,20 +132,24 @@ async function openMain(f: FileItem) {
   justify-content: center;
   gap: 8px;
   color: var(--c-text-2);
-  border: 1.5px dashed var(--c-border);
+  background: var(--c-surface-2);
+  border: 1.5px dashed var(--c-border-strong);
   border-radius: var(--radius-sm);
   cursor: pointer;
   transition:
-    border-color 0.15s,
-    color 0.15s;
+    border-color 0.15s ease,
+    background 0.15s ease,
+    color 0.15s ease;
 }
 .empty:hover {
   border-color: var(--c-primary);
+  background: color-mix(in srgb, var(--c-primary) 4%, var(--c-surface-2));
   color: var(--c-primary);
 }
 .empty strong {
   color: var(--c-text);
-  font-size: 15px;
+  font-size: 14.5px;
+  font-weight: 600;
 }
 .empty span {
   font-size: 12.5px;
@@ -153,29 +157,39 @@ async function openMain(f: FileItem) {
 .head {
   padding: 10px 16px;
   font-size: 12.5px;
+  font-weight: 500;
   color: var(--c-text-2);
-  border-bottom: 0.5px solid var(--c-border);
+  border-bottom: 1px solid var(--c-border);
 }
 .list {
   list-style: none;
   margin: 0;
-  padding: 6px;
+  padding: 8px;
   overflow: auto;
   flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 li {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 8px 10px;
+  padding: 9px 12px;
   border-radius: 10px;
+  border: 1px solid transparent;
   cursor: default;
+  transition:
+    background 0.12s ease,
+    border-color 0.12s ease;
 }
 li:hover {
-  background: color-mix(in srgb, var(--c-text) 4%, transparent);
+  background: var(--c-surface-2);
+  border-color: var(--c-border);
 }
 li.sel {
   background: var(--c-primary-soft);
+  border-color: color-mix(in srgb, var(--c-primary) 24%, transparent);
 }
 .dot {
   width: 8px;
@@ -189,10 +203,10 @@ li.sel {
   box-shadow: 0 0 0 4px var(--c-primary-soft);
 }
 .dot.done {
-  background: #34c759;
+  background: var(--c-success);
 }
 .dot.failed {
-  background: #ff3b30;
+  background: var(--c-danger);
 }
 .main {
   flex: 1;
@@ -202,6 +216,8 @@ li.sel {
   gap: 3px;
 }
 .name {
+  font-size: 13.5px;
+  font-weight: 500;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -214,7 +230,7 @@ small {
   text-overflow: ellipsis;
 }
 small.err {
-  color: #ff3b30;
+  color: var(--c-danger);
 }
 .ops {
   display: flex;

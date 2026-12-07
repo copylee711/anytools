@@ -16,6 +16,8 @@ import { useDropFiles } from "../composables/useDropFiles";
 import { useSettings } from "../stores/settings";
 import { useTasks } from "../stores/tasks";
 
+defineProps<{ embedded?: boolean }>();
+
 const { t } = useI18n();
 const message = useMessage();
 const settings = useSettings();
@@ -71,27 +73,33 @@ const parserOptions = computed(() => PARSERS.map((p) => ({ label: t(`parser.${p}
 </script>
 
 <template>
-  <section class="page">
-    <header class="page-head row">
+  <section :class="embedded ? 'subpage' : 'page'">
+    <header v-if="!embedded" class="page-head row">
       <div>
-        <slot name="title">
-          <h1>{{ t("batchOcr.title") }}</h1>
-          <p>{{ t("batchOcr.desc") }}</p>
-        </slot>
-      </div>
-      <div class="actions">
-        <NButton v-if="task.files.length && !task.running" quaternary @click="task.files.splice(0)">
-          {{ t("task.clear") }}
-        </NButton>
-        <NButton :disabled="task.running" @click="pickFolder">{{ t("task.addFolder") }}</NButton>
-        <NButton :disabled="task.running" @click="pickFiles">
-          <template #icon><AppIcon name="open" :size="16" /></template>
-          {{ t("task.addFiles") }}
-        </NButton>
-        <NButton v-if="task.running" type="error" secondary @click="stop">{{ t("task.stop") }}</NButton>
-        <NButton v-else type="primary" :disabled="!task.files.length" @click="start">{{ t("task.start") }}</NButton>
+        <h1>{{ t("batchOcr.title") }}</h1>
+        <p>{{ t("batchOcr.desc") }}</p>
       </div>
     </header>
+
+    <div class="toolbar">
+      <div class="actions">
+        <NButton v-if="task.files.length && !task.running" size="small" quaternary @click="task.files.splice(0)">
+          {{ t("task.clear") }}
+        </NButton>
+        <NButton size="small" :disabled="task.running" @click="pickFolder">{{ t("task.addFolder") }}</NButton>
+        <NButton size="small" :disabled="task.running" @click="pickFiles">
+          <template #icon><AppIcon name="open" :size="15" /></template>
+          {{ t("task.addFiles") }}
+        </NButton>
+        <NButton v-if="task.running" size="small" type="error" @click="stop">
+          <template #icon><AppIcon name="stop" :size="14" /></template>
+          {{ t("task.stop") }}
+        </NButton>
+        <NButton v-else size="small" type="primary" :disabled="!task.files.length" @click="start">
+          {{ t("task.start") }}
+        </NButton>
+      </div>
+    </div>
 
     <div class="workspace">
       <div class="left">
@@ -137,22 +145,33 @@ const parserOptions = computed(() => PARSERS.map((p) => ({ label: t(`parser.${p}
 </template>
 
 <style scoped>
-.row {
+.subpage {
+  flex: 1;
+  min-height: 0;
   display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 16px;
+  flex-direction: column;
+  gap: 12px;
+}
+.toolbar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 .actions {
   display: flex;
+  align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
 }
 .workspace {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 340px;
-  gap: 16px;
+  grid-template-columns: minmax(0, 1fr) 332px;
+  gap: 14px;
 }
 .left {
   display: flex;

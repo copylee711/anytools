@@ -12,12 +12,15 @@ import { usePasteImage } from "../composables/usePasteImage";
 import { captureRepeat, captureStart, clipboardRecognize, recognizeImageBytes, useCapture } from "../stores/capture";
 import { useSettings } from "../stores/settings";
 
+defineProps<{ embedded?: boolean }>();
+
 const { t } = useI18n();
 const message = useMessage();
 const settings = useSettings();
 const capture = useCapture();
 
 const busy = ref(false);
+const recognizing = computed(() => busy.value || capture.busy);
 const parser = computed<ParserKey>({
   get: () => settings.s.screenshot.parser,
   set: (v) => (settings.s.screenshot.parser = v),
@@ -104,39 +107,44 @@ function polygon(b: PageResult["blocks"][number]) {
 </script>
 
 <template>
-  <section class="page">
-    <header class="page-head row">
-      <div>
-        <slot name="title">
-          <h1>{{ t("screenshot.title") }}</h1>
-          <p>{{ t("screenshot.desc") }}</p>
-        </slot>
-      </div>
+  <section :class="embedded ? 'subpage' : 'page'">
+    <header v-if="!embedded" class="page-head">
+      <h1>{{ t("screenshot.title") }}</h1>
+      <p>{{ t("screenshot.desc") }}</p>
+    </header>
+
+    <div class="toolbar">
+      <NSelect
+        v-model:value="parser"
+        :options="parserOptions"
+        size="small"
+        class="parser-select"
+        @update:value="rerun"
+      />
       <div class="actions">
-        <NSelect
-          v-model:value="parser"
-          :options="parserOptions"
-          size="small"
-          style="width: 168px"
-          @update:value="rerun"
-        />
-        <NButton @click="pick">
-          <template #icon><AppIcon name="open" :size="16" /></template>
+        <NButton size="small" @click="pick">
+          <template #icon><AppIcon name="open" :size="15" /></template>
           {{ t("screenshot.open") }}
         </NButton>
-        <NButton @click="paste">{{ t("screenshot.paste") }}</NButton>
-        <NButton v-if="capture.ocr" quaternary @click="again">{{ t("screenshot.again") }}</NButton>
-        <NButton type="primary" @click="shoot">
-          <template #icon><AppIcon name="scan" :size="16" /></template>
+        <NButton size="small" @click="paste">
+          <template #icon><AppIcon name="paste" :size="15" /></template>
+          {{ t("screenshot.paste") }}
+        </NButton>
+        <NButton v-if="capture.ocr" size="small" @click="again">
+          <template #icon><AppIcon name="repeat" :size="15" /></template>
+          {{ t("screenshot.again") }}
+        </NButton>
+        <NButton size="small" type="primary" @click="shoot">
+          <template #icon><AppIcon name="scan" :size="15" /></template>
           {{ t("screenshot.capture") }}
           <kbd v-if="hotkey" class="hk">{{ hotkey }}</kbd>
         </NButton>
       </div>
-    </header>
+    </div>
 
     <div class="workspace">
       <div class="card viewer">
-        <NSpin :show="busy" :description="result ? t('screenshot.recognizing') : t('screenshot.loadingEngine')">
+        <NSpin :show="recognizing" :description="result ? t('screenshot.recognizing') : t('screenshot.loadingEngine')">
           <div v-if="imagePath" class="canvas">
             <img :src="imageSrc" alt="" />
             <svg
@@ -156,7 +164,9 @@ function polygon(b: PageResult["blocks"][number]) {
             </svg>
           </div>
           <div v-else class="placeholder" @click="shoot">
-            <AppIcon name="scan" :size="36" />
+            <div class="placeholder-icon">
+              <AppIcon name="scan" :size="28" />
+            </div>
             <strong>{{ t("screenshot.empty") }}</strong>
             <span>{{ t("screenshot.emptyHint", { key: hotkey || "—" }) }}</span>
           </div>
@@ -165,40 +175,48 @@ function polygon(b: PageResult["blocks"][number]) {
 
       <div class="card result">
         <div class="result-head">
-          <span v-if="result" class="meta">
-            {{ t("common.blocks", { n: result.blocks.length }) }} · {{ t("common.elapsed", { ms: result.elapsed_ms }) }}
-          </span>
-          <span
-            v-if="capture.review"
-            class="review-chip"
-            :class="capture.review.status"
-            :title="capture.review.error ?? capture.review.model ?? ''"
-          >
-            <AppIcon name="sparkle" :size="13" />
-            {{ reviewLabel }}
-          </span>
-          <span class="grow" />
-          <NButton
-            v-if="capture.review?.status === 'done' && !capture.review.undone && reviewedBefore.size"
-            size="small"
-            quaternary
-            @click="capture.undoReview()"
-          >
-            {{ t("screenshot.undoReview") }}
-          </NButton>
-          <NButton
-            v-else-if="result?.blocks.length && capture.review?.status !== 'running'"
-            size="small"
-            quaternary
-            @click="capture.startReview(null)"
-          >
-            <template #icon><AppIcon name="sparkle" :size="15" /></template>
-            {{ t("screenshot.review") }}
-          </NButton>
-          <NButton size="small" quaternary :disabled="!text" @click="copy">
-            <template #icon><AppIcon name="copy" :size="15" /></template>
-            {{ t("common.copy") }}
-          </NButton>
+          <div class="result-info">
+            <span
+              v-if="result"
+              class="meta"
+              :title="`${t('common.blocks', { n: result.blocks.length })} · ${t('common.elapsed', { ms: result.elapsed_ms })}`"
+            >
+              {{ t("common.blocks", { n: result.blocks.length }) }} ·
+              {{ t("common.elapsed", { ms: result.elapsed_ms }) }}
+            </span>
+            <span
+              v-if="capture.review"
+              class="review-chip"
+              :class="capture.review.status"
+              :title="capture.review.error ?? capture.review.model ?? ''"
+            >
+              <AppIcon name="sparkle" :size="12" />
+              {{ reviewLabel }}
+            </span>
+          </div>
+          <div class="result-actions">
+            <NButton
+              v-if="capture.review?.status === 'done' && !capture.review.undone && reviewedBefore.size"
+              size="tiny"
+              quaternary
+              @click="capture.undoReview()"
+            >
+              {{ t("screenshot.undoReview") }}
+            </NButton>
+            <NButton
+              v-else-if="result?.blocks.length && capture.review?.status !== 'running'"
+              size="tiny"
+              quaternary
+              @click="capture.startReview(null)"
+            >
+              <template #icon><AppIcon name="sparkle" :size="14" /></template>
+              {{ t("screenshot.review") }}
+            </NButton>
+            <NButton size="tiny" secondary :disabled="!text" @click="copy">
+              <template #icon><AppIcon name="copy" :size="14" /></template>
+              {{ t("common.copy") }}
+            </NButton>
+          </div>
         </div>
         <div class="text">
           <template v-if="result">
@@ -219,23 +237,39 @@ function polygon(b: PageResult["blocks"][number]) {
 </template>
 
 <style scoped>
-.row {
+.subpage {
+  flex: 1;
+  min-height: 0;
   display: flex;
-  align-items: flex-end;
+  flex-direction: column;
+  gap: 12px;
+  container-type: inline-size;
+}
+.toolbar {
+  flex: none;
+  display: flex;
+  align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.parser-select {
+  width: 164px;
+  flex: 0 1 164px;
 }
 .actions {
   display: flex;
-  gap: 10px;
   align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: auto;
 }
 .workspace {
   flex: 1;
   min-height: 0;
   display: grid;
   grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
-  gap: 16px;
+  gap: 14px;
 }
 .viewer {
   overflow: hidden;
@@ -262,7 +296,7 @@ function polygon(b: PageResult["blocks"][number]) {
   object-fit: contain;
 }
 .overlay polygon {
-  fill: color-mix(in srgb, var(--c-primary) 8%, transparent);
+  fill: color-mix(in srgb, var(--c-primary) 10%, transparent);
   stroke: var(--c-primary);
   stroke-width: 1.5;
   vector-effect: non-scaling-stroke;
@@ -274,55 +308,92 @@ function polygon(b: PageResult["blocks"][number]) {
 }
 .placeholder {
   height: 100%;
-  min-height: 320px;
+  min-height: 280px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 10px;
-  color: var(--c-text-3);
-  border: 1.5px dashed var(--c-border);
+  color: var(--c-text-2);
+  border: 1.5px dashed var(--c-border-strong);
   border-radius: var(--radius-sm);
+  background: var(--c-surface);
   cursor: pointer;
   transition:
-    border-color 0.15s,
-    color 0.15s;
+    border-color 0.15s ease,
+    background 0.15s ease,
+    color 0.15s ease;
+}
+.placeholder-icon {
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+  display: grid;
+  place-items: center;
+  background: var(--c-primary-soft);
+  color: var(--c-primary);
 }
 .placeholder strong {
   color: var(--c-text);
-  font-size: 15px;
+  font-size: 14.5px;
+  font-weight: 600;
 }
 .placeholder span {
   font-size: 12.5px;
+  color: var(--c-text-2);
 }
 .hk {
   margin-left: 6px;
   padding: 0 5px;
   border-radius: 4px;
-  font: 600 11px/16px var(--font-ui);
+  font: 600 10.5px/16px var(--font-ui);
   background: rgba(255, 255, 255, 0.22);
 }
 .placeholder:hover {
   border-color: var(--c-primary);
-  color: var(--c-primary);
+  background: color-mix(in srgb, var(--c-primary) 3%, var(--c-surface));
 }
 .result {
   display: flex;
   flex-direction: column;
   min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  container-type: inline-size;
 }
 .result-head {
   display: flex;
-  gap: 10px;
   align-items: center;
-  padding: 10px 12px 10px 16px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  padding: 8px 12px 8px 14px;
   border-bottom: 1px solid var(--c-border);
-  min-height: 48px;
+  background: var(--c-surface-2);
+  min-height: 44px;
+}
+.result-info {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 120px;
+}
+.result-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  margin-left: auto;
 }
 .meta {
   color: var(--c-text-2);
-  font-size: 12.5px;
+  font-size: 12px;
+  font-weight: 500;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .text {
   flex: 1;
@@ -330,6 +401,7 @@ function polygon(b: PageResult["blocks"][number]) {
   padding: 14px 16px;
   white-space: pre-wrap;
   line-height: 1.75;
+  font-size: 13.5px;
   user-select: text;
 }
 .text span.on {
@@ -337,19 +409,17 @@ function polygon(b: PageResult["blocks"][number]) {
   border-radius: 4px;
 }
 .text span.fixed {
-  background: color-mix(in srgb, #34c759 18%, transparent);
-  box-shadow: inset 0 -1.5px 0 #34c759;
+  background: var(--c-success-soft);
+  box-shadow: inset 0 -1.5px 0 var(--c-success);
   border-radius: 3px;
-}
-.grow {
-  flex: 1;
 }
 .review-chip {
   white-space: nowrap;
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 12px;
+  font-size: 11.5px;
+  font-weight: 500;
   padding: 2px 8px;
   border-radius: 999px;
   color: var(--c-primary);
@@ -359,12 +429,18 @@ function polygon(b: PageResult["blocks"][number]) {
   animation: pulse 1.2s ease-in-out infinite;
 }
 .review-chip.failed {
-  color: #d70015;
-  background: color-mix(in srgb, #ff3b30 10%, transparent);
+  color: var(--c-danger);
+  background: var(--c-danger-soft);
 }
 @keyframes pulse {
   50% {
     opacity: 0.3;
+  }
+}
+@container (max-width: 680px) {
+  .workspace {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(220px, 1fr) minmax(200px, 1fr);
   }
 }
 </style>

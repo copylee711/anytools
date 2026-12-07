@@ -254,24 +254,33 @@ const models = ["pp-ocrv6-tiny", "pp-ocrv6-small", "pp-ocrv6-medium", "pp-ocrv5-
   align-items: center;
   gap: 10px;
   padding: 8px 12px;
-  border: 0;
+  border: 1px solid transparent;
   border-radius: 9px;
   background: transparent;
-  color: var(--c-text);
+  color: var(--c-text-2);
   font: inherit;
-  font-size: 14px;
+  font-size: 13.5px;
+  font-weight: 500;
   text-align: left;
   cursor: pointer;
+  transition:
+    background 0.14s ease,
+    color 0.14s ease,
+    border-color 0.14s ease,
+    box-shadow 0.14s ease;
 }
 .sec svg {
-  color: var(--c-text-2);
+  color: var(--c-text-3);
 }
 .sec:hover {
   background: color-mix(in srgb, var(--c-text) 5%, transparent);
+  color: var(--c-text);
 }
 .sec.active {
   background: var(--c-surface);
-  box-shadow: 0 0 0 1px var(--c-border);
+  color: var(--c-text);
+  border-color: var(--c-border);
+  box-shadow: var(--shadow-sm);
   font-weight: 600;
 }
 .sec.active svg {

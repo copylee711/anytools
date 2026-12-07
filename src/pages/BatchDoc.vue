@@ -108,7 +108,10 @@ const dpiOptions = [150, 200, 300, 400].map((d) => ({ label: `${d} DPI`, value: 
           <template #icon><AppIcon name="open" :size="16" /></template>
           {{ t("task.addFiles") }}
         </NButton>
-        <NButton v-if="task.running" type="error" secondary @click="stop">{{ t("task.stop") }}</NButton>
+        <NButton v-if="task.running" type="error" @click="stop">
+          <template #icon><AppIcon name="stop" :size="14" /></template>
+          {{ t("task.stop") }}
+        </NButton>
         <NButton v-else type="primary" :disabled="!canStart" @click="start">{{ t("task.start") }}</NButton>
       </div>
     </header>
@@ -226,26 +229,30 @@ const dpiOptions = [150, 200, 300, 400].map((d) => ({ label: `${d} DPI`, value: 
 <style scoped>
 .row {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  flex-wrap: wrap;
+  gap: 10px 16px;
 }
 .actions {
   display: flex;
+  align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
+  margin-left: auto;
 }
 .workspace {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 340px;
-  gap: 16px;
+  grid-template-columns: minmax(0, 1fr) 336px;
+  gap: 14px;
 }
 .options {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 14px;
   overflow: auto;
-  padding-bottom: 4px;
+  padding: 0 2px 4px 0;
 }
 </style>

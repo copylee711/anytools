@@ -449,19 +449,16 @@ const extraError = computed(() => {
   padding-bottom: 8px;
 }
 .section {
-  margin: 4px 0 -12px 14px;
-  font-size: 12px;
-  font-weight: 500;
+  margin: 4px 0 -10px 4px;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
   color: var(--c-text-2);
-}
-.card {
-  background: var(--c-surface);
-  border-radius: 12px;
-  border: 1px solid var(--c-border);
 }
 .providers {
   display: flex;
   min-height: 460px;
+  overflow: hidden;
 }
 .list {
   width: 220px;
@@ -534,7 +531,7 @@ const extraError = computed(() => {
   background: color-mix(in srgb, var(--c-text) 22%, transparent);
 }
 .dot.ok {
-  background: #34c759;
+  background: var(--c-success);
 }
 .add {
   margin-top: 6px;
@@ -591,7 +588,7 @@ const extraError = computed(() => {
   color: var(--c-text-3);
 }
 .fields small.err {
-  color: #d70015;
+  color: var(--c-danger);
 }
 .nums {
   display: flex;
@@ -652,16 +649,16 @@ const extraError = computed(() => {
   background: color-mix(in srgb, var(--c-primary) 10%, transparent);
 }
 .tag.ok {
-  color: #248a3d;
-  background: color-mix(in srgb, #34c759 14%, transparent);
+  color: var(--c-success);
+  background: var(--c-success-soft);
 }
 .result {
   font-size: 11px;
-  color: #d70015;
+  color: var(--c-danger);
   white-space: nowrap;
 }
 .result.ok {
-  color: #248a3d;
+  color: var(--c-success);
 }
 .empty {
   margin: 0;

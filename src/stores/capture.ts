@@ -15,6 +15,11 @@ export interface QrCode {
   points: [number, number][];
 }
 
+export interface CaptureProcessing {
+  mode: CaptureMode;
+  image: string;
+}
+
 export interface CaptureResult {
   mode: CaptureMode;
   image: string;
@@ -89,9 +94,23 @@ export const useCapture = defineStore("capture", () => {
     review.value = null;
   }
 
-  function listenAll(onResult: (r: CaptureResult) => void, onError: (e: string) => void): Promise<UnlistenFn[]> {
+  function listenAll(
+    onResult: (r: CaptureResult) => void,
+    onError: (e: string) => void,
+    onProcessing?: (p: CaptureProcessing) => void,
+  ): Promise<UnlistenFn[]> {
     if (!isTauri()) return Promise.resolve([]);
     return Promise.all([
+      listen<CaptureProcessing>("capture-processing", (e) => {
+        busy.value = true;
+        if (e.payload.mode === "ocr") {
+          resetReview();
+          ocr.value = { mode: "ocr", image: e.payload.image, page: null, codes: [], text: "", error: null };
+        } else {
+          qr.value = { mode: "qrcode", image: e.payload.image, page: null, codes: [], text: "", error: null };
+        }
+        onProcessing?.(e.payload);
+      }),
       listen<CaptureResult>("capture-result", (e) => {
         busy.value = false;
         if (e.payload.mode === "ocr") {
