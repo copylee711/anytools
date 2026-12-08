@@ -332,13 +332,167 @@ pub fn build(
     }
     let mut order: Vec<usize> = by_region.keys().copied().collect();
     order.sort_by_key(|&r| regions[r].order);
-    let mut out = vec![];
+    struct RegionEdge {
+        size: f32,
+        first_base: f32,
+        last_base: f32,
+        x0: f32,
+        x1: f32,
+        first_rgb: [f32; 3],
+        last_rgb: [f32; 3],
+        first_ch: char,
+        last_ch: char,
+        first_prefix: String,
+    }
+
+    fn region_edge(pg: &PageGlyphs, ids: &[usize]) -> Option<RegionEdge> {
+        let sizes: Vec<f32> = ids
+            .iter()
+            .copied()
+            .filter(|&i| !pg.glyphs[i].is_space())
+            .map(|i| pg.glyphs[i].size)
+            .collect();
+        let size = median(sizes);
+        if size <= 0.0 {
+            return None;
+        }
+        let lines = lines_of(pg, ids, size);
+        let first = lines.first()?;
+        let last = lines.last()?;
+        struct LineEdge {
+            x0: f32,
+            x1: f32,
+            first_rgb: [f32; 3],
+            last_rgb: [f32; 3],
+            first_ch: char,
+            last_ch: char,
+            prefix: String,
+        }
+        let line_info = |l: &RawLine| -> Option<LineEdge> {
+            let mut x0 = f32::MAX;
+            let mut x1 = f32::MIN;
+            let mut first_rgb = [0.0; 3];
+            let mut last_rgb = [0.0; 3];
+            let mut first_ch = None;
+            let mut last_ch = ' ';
+            let mut prefix = String::new();
+            for &i in &l.glyphs {
+                let g = &pg.glyphs[i];
+                if g.is_space() {
+                    if !prefix.is_empty() && prefix.len() < 16 && !prefix.ends_with(' ') {
+                        prefix.push(' ');
+                    }
+                    continue;
+                }
+                let rgb = color_rgb(&g.color);
+                if first_ch.is_none() {
+                    first_ch = g.text.chars().next();
+                    first_rgb = rgb;
+                }
+                last_rgb = rgb;
+                if let Some(c) = g.text.chars().last() {
+                    last_ch = c;
+                }
+                if prefix.len() < 16 {
+                    prefix.push_str(&g.text);
+                }
+                x0 = x0.min(g.bbox[0]);
+                x1 = x1.max(g.bbox[2]);
+            }
+            Some(LineEdge {
+                x0,
+                x1,
+                first_rgb,
+                last_rgb,
+                first_ch: first_ch?,
+                last_ch,
+                prefix,
+            })
+        };
+        let fe = line_info(first)?;
+        let le = line_info(last)?;
+        Some(RegionEdge {
+            size,
+            first_base: first.baseline,
+            last_base: last.baseline,
+            x0: fe.x0.min(le.x0),
+            x1: fe.x1.max(le.x1),
+            first_rgb: fe.first_rgb,
+            last_rgb: le.last_rgb,
+            first_ch: fe.first_ch,
+            last_ch: le.last_ch,
+            first_prefix: fe.prefix,
+        })
+    }
+
+    /// 判断紧邻的下一版面区域是否为上一区域未完句子的折行延续（用于修正版面模型把完整句子误切为多框，如居中提示框）。
+    fn should_merge_continuation(
+        pg: &PageGlyphs,
+        prev_region: &Region,
+        prev_ids: &[usize],
+        curr_region: &Region,
+        curr_ids: &[usize],
+    ) -> bool {
+        let ok_kind = |k: Kind| {
+            matches!(
+                k,
+                Kind::Text | Kind::Title | Kind::DocTitle | Kind::Caption | Kind::Abstract
+            )
+        };
+        if !ok_kind(prev_region.kind) || !ok_kind(curr_region.kind) {
+            return false;
+        }
+        let (Some(p), Some(c)) = (region_edge(pg, prev_ids), region_edge(pg, curr_ids)) else {
+            return false;
+        };
+        let sz = p.size.max(c.size);
+        let dy = p.last_base - c.first_base;
+        if dy < sz * 0.8 || dy > sz * 1.75 {
+            return false;
+        }
+        if (p.size - c.size).abs() > sz * 0.12 {
+            return false;
+        }
+        if p.x1 <= c.x0 || c.x1 <= p.x0 {
+            return false;
+        }
+        if color_dist(p.last_rgb, c.first_rgb) > 0.25 {
+            return false;
+        }
+        if matches!(
+            p.last_ch,
+            '.' | '!' | '?' | ':' | ';' | '。' | '！' | '？' | '：' | '；'
+        ) {
+            return false;
+        }
+        c.first_ch.is_ascii_lowercase() && !starts_list_item(&c.first_prefix)
+    }
+
+    // 合并被版面模型误拆为多框的连续未完句子
+    let mut merged: Vec<(Region, Vec<usize>)> = vec![];
     for r in order {
         let region = &regions[r];
         if !(opts.translatable)(region.kind) {
             continue;
         }
-        let ids = &by_region[&r];
+        let ids = by_region[&r].clone();
+        if ids.iter().all(|&i| pg.glyphs[i].is_space()) {
+            continue;
+        }
+        if let Some((prev_r, prev_ids)) = merged.last_mut()
+            && should_merge_continuation(pg, prev_r, prev_ids, region, &ids)
+        {
+            prev_r.bbox = union(prev_r.bbox, region.bbox);
+            if prev_r.kind == Kind::Text || region.kind == Kind::Text {
+                prev_r.kind = Kind::Text;
+            }
+            prev_ids.extend(ids);
+            continue;
+        }
+        merged.push((region.clone(), ids));
+    }
+    let mut out = vec![];
+    for (region, ids) in &merged {
         for mut p in region_paragraphs(page, pg, region, ids, &inline_formula, content_x) {
             if keep(&p, opts) {
                 p.floor = region.bbox[1];
@@ -361,7 +515,9 @@ fn set_bounds(paras: &mut [Paragraph], pg: &PageGlyphs, regions: &[Region], cont
     for (i, p) in paras.iter_mut().enumerate() {
         let mut floor = p.bbox[1] - p.size * 0.6; // 默认最多再延伸约半行
         let overlaps_x = |b: &[f32; 4]| b[0] < p.bbox[2] - 1.0 && b[2] > p.bbox[0] + 1.0;
-        let overlaps_y = |b: &[f32; 4]| b[1] < p.bbox[3] - 1.0 && b[3] > p.bbox[1] + 1.0;
+        // 纵向重叠需超过 0.35 倍字号，避免紧邻上下行（字框上下伸部轻微重叠 1–2pt）误当成右侧邻居锁死 max_right
+        let y_margin = (p.size * 0.35).max(2.0);
+        let overlaps_y = |b: &[f32; 4]| b[1] < p.bbox[3] - y_margin && b[3] > p.bbox[1] + y_margin;
         let mut nearest_below = f32::MIN;
         let mut max_right = content_x.1.max(p.bbox[2]);
         for (j, b) in snapshot.iter().enumerate() {
@@ -673,6 +829,16 @@ struct LineMeta {
     ends_colon: bool,
 }
 
+/// 判断字形是否为粗体（字体本身加粗，或 PDF 内容流使用 `2 Tr` / `6 Tr` 描边伪粗体）。
+fn glyph_bold(g: &Glyph, pg: &PageGlyphs) -> bool {
+    pg.fonts[g.font].bold || matches!(g.render_mode, 2 | 6)
+}
+
+/// 判断字形是否为斜体（字体本身斜体，或文本矩阵带水平倾斜的伪斜体）。
+fn glyph_italic(g: &Glyph, pg: &PageGlyphs) -> bool {
+    pg.fonts[g.font].italic || (g.trm[3] > 0.0 && g.trm[2] > 0.08 * g.trm[3])
+}
+
 fn line_meta(pg: &PageGlyphs, l: &RawLine, content_x: (f32, f32)) -> Option<LineMeta> {
     let mut x0 = f32::MAX;
     let mut x1 = f32::MIN;
@@ -709,11 +875,10 @@ fn line_meta(pg: &PageGlyphs, l: &RawLine, content_x: (f32, f32)) -> Option<Line
         x0 = x0.min(g.bbox[0]);
         x1 = x1.max(g.bbox[2]);
         sizes.push(g.size);
-        let font = &pg.fonts[g.font];
-        if font.bold {
+        if glyph_bold(g, pg) {
             bold += 1;
         }
-        if font.italic {
+        if glyph_italic(g, pg) {
             italic += 1;
         }
         let key = format!("{:.2},{:.2},{:.2}", rgb[0], rgb[1], rgb[2]);
@@ -951,8 +1116,11 @@ fn region_paragraphs(
                 let (prev_l, prev_m) = &lines_with_meta[k - 1];
                 let gap = prev_l.baseline - l.baseline;
                 let prev_short = prev_m.x1 < right - size * 2.0;
-                // 仅当本行相对上一行“新增缩进”时才视为新段首行，避免把悬挂缩进的续行误切
-                let newly_indented = m.x0 > prev_m.x0 + size * 0.7 && (m.x0 - left) < size * 5.0;
+                // 仅当本行相对上一行“新增缩进”且非居中/非小写续行时才视为新段首行，避免把悬挂缩进或居中折行误切
+                let newly_indented = !m.centered
+                    && !m.starts_lower
+                    && m.x0 > prev_m.x0 + size * 0.7
+                    && (m.x0 - left) < size * 5.0;
                 let outdented = m.x0 < prev_m.x0 - size * 0.5;
                 // 颜色切段：避免把跨行延续的行内链接（上行末尾与本行开头同色）或满行正文末尾链接误切
                 let color_changed = color_dist(prev_m.rgb, m.rgb) > 0.25
@@ -960,12 +1128,13 @@ fn region_paragraphs(
                     && !m.starts_lower
                     && (prev_short || prev_m.centered || m.centered || prev_m.ends_colon);
                 let size_changed = (prev_m.size - m.size).abs() > prev_m.size.max(m.size) * 0.12;
+                // 居中折行若以小写字母开头且样式未变，属于同一句延续（如居中提示框），不拆成逐行段落
                 let centered_break = prev_m.centered
                     && m.centered
                     && (prev_m.bold != m.bold
                         || prev_m.italic != m.italic
-                        || (prev_m.x0 - m.x0).abs() > size * 1.2
-                        || prev_short);
+                        || (!m.starts_lower
+                            && ((prev_m.x0 - m.x0).abs() > size * 1.2 || prev_short)));
                 let list_break = starts_list_item(&m.prefix)
                     && (outdented || m.x0 <= prev_m.x0 + size * 0.6 || prev_short);
                 let style_break = prev_m.x1 < right - size * 6.0
@@ -1005,6 +1174,7 @@ fn region_paragraphs(
         let mut underlined = 0usize;
         let mut non_link_underlined = 0usize;
         let mut non_link_total = 0usize;
+        let mut non_link_alnum = 0usize;
         let mut linked_total = 0usize;
         let mut sans = 0usize;
         let mut total = 0usize;
@@ -1129,6 +1299,8 @@ fn region_paragraphs(
                 for (gi_in_w, &i) in w.glyphs.iter().enumerate() {
                     let g = &pg.glyphs[i];
                     let font = &pg.fonts[g.font];
+                    let g_bold = glyph_bold(g, pg);
+                    let g_italic = glyph_italic(g, pg);
                     let ul = glyph_has_underline(g, l.baseline, lx0, lx1, &pg.rules);
                     let pl = glyph_link(g, &pg.links);
                     let link_idx = match pl {
@@ -1165,10 +1337,10 @@ fn region_paragraphs(
                                 let acc = &mut link_accs[cur];
                                 acc.total += 1;
                                 acc.orig_text.push_str(&g.text);
-                                if font.bold {
+                                if g_bold {
                                     acc.bold += 1;
                                 }
-                                if font.italic {
+                                if g_italic {
                                     acc.italic += 1;
                                 }
                                 if ul {
@@ -1183,10 +1355,10 @@ fn region_paragraphs(
                         None => {
                             active_link = None;
                             non_link_total += 1;
-                            if font.bold {
+                            if g_bold {
                                 non_link_bold += 1;
                             }
-                            if font.italic {
+                            if g_italic {
                                 non_link_italic += 1;
                             }
                             if ul {
@@ -1196,11 +1368,14 @@ fn region_paragraphs(
                             non_link_colors.entry(key).or_insert((0, g.color.clone())).0 += 1;
 
                             let is_alnum = g.text.chars().any(char::is_alphanumeric);
+                            if is_alnum {
+                                non_link_alnum += 1;
+                            }
                             w_all_total += 1;
-                            if font.bold {
+                            if g_bold {
                                 w_all_bold += 1;
                             }
-                            if font.italic {
+                            if g_italic {
                                 w_all_italic += 1;
                             }
                             if ul {
@@ -1208,10 +1383,10 @@ fn region_paragraphs(
                             }
                             if is_alnum {
                                 w_alnum_total += 1;
-                                if font.bold {
+                                if g_bold {
                                     w_alnum_bold += 1;
                                 }
-                                if font.italic {
+                                if g_italic {
                                     w_alnum_italic += 1;
                                 }
                                 if ul {
@@ -1231,10 +1406,10 @@ fn region_paragraphs(
                     glyphs.push(i);
                     bbox = union(bbox, g.bbox);
                     total += 1;
-                    if font.bold {
+                    if g_bold {
                         bold += 1;
                     }
-                    if font.italic {
+                    if g_italic {
                         italic += 1;
                     }
                     if ul {
@@ -1284,7 +1459,9 @@ fn region_paragraphs(
         if out_lines.is_empty() || bbox[0] == f32::MAX {
             continue;
         }
-        let whole_para_link = link_accs.len() == 1 && total > 0 && linked_total * 100 >= total * 85;
+        // 仅当段落内无任何非链接字母/数字时视为整段超链接（避免把 `https://... (Asia)` 整行染蓝）
+        let whole_para_link =
+            link_accs.len() == 1 && total > 0 && linked_total > 0 && non_link_alnum == 0;
         let links: Vec<LinkSpan> = link_accs
             .into_iter()
             .map(|a| a.finish(whole_para_link))

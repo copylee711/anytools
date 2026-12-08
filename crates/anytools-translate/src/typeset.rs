@@ -488,7 +488,6 @@ pub fn layout(
     let desc = -fonts.descent().max(-0.3);
     let single_line = p.lines.len() <= 1;
     let expand_first = single_line
-        || p.align == Align::Center
         || matches!(
             p.kind,
             crate::layout::Kind::Title | crate::layout::Kind::DocTitle

@@ -595,11 +595,16 @@ impl<'a> Interp<'a> {
                             xs.iter().copied().fold(f32::MIN, f32::max),
                             ys.iter().copied().fold(f32::MIN, f32::max),
                         ];
-                        let size = (trm[2] * trm[2] + trm[3] * trm[3]).sqrt();
+                        // 水平基线（允许伪斜体水平倾斜 c / d ≤ 0.6，仍排除竖排/旋转文字）
                         let upright = trm[0] > 0.0
                             && trm[3] > 0.0
                             && trm[1].abs() < 0.05 * trm[0].abs()
-                            && trm[2].abs() < 0.05 * trm[3].abs();
+                            && trm[2].abs() <= 0.6 * trm[3].abs();
+                        let size = if upright {
+                            trm[3]
+                        } else {
+                            (trm[2] * trm[2] + trm[3] * trm[3]).sqrt()
+                        };
                         let adv_vec = {
                             let m = mul(&[tx, 0.0, 0.0, 0.0, 0.0, 0.0], tm);
                             let m = mul(&m, &gs.ctm);
@@ -1143,5 +1148,54 @@ mod tests {
         let pg2 = extract(&doc, page_id);
         assert_eq!(pg2.rules.len(), 1);
         assert!((pg2.rules[0].bbox[2] - pg2.rules[0].bbox[0] - 400.0).abs() < 1e-2);
+    }
+
+    #[test]
+    fn handles_synthetic_italic_shear_and_synthetic_bold() {
+        let mut doc = Document::with_version("1.5");
+        let font_id = doc.add_object(dictionary! {
+            "Type" => "Font",
+            "Subtype" => "Type1",
+            "BaseFont" => "Test-Regular",
+            "FirstChar" => 32,
+            "Widths" => (32..127).map(|_| Object::Integer(500)).collect::<Vec<_>>(),
+            "Encoding" => "WinAnsiEncoding",
+        });
+        // 1) 水平倾斜伪斜体（11.04 0 3.68 11.04）应视为 upright 且字号为 11.04
+        // 2) 2 Tr 描边伪粗体应记录 render_mode == 2
+        // 3) 90° 旋转竖排文字（0 11 -11 0）仍应为 upright == false
+        let content = concat!(
+            "BT /F1 1 Tf 11.04 0 3.68 11.04 100 700 Tm (not) Tj ET\n",
+            "BT /F1 1 Tf 2 Tr 11 0 0 11 100 680 Tm (B) Tj ET\n",
+            "BT /F1 1 Tf 0 11 -11 0 50 500 Tm (V) Tj ET\n",
+        )
+        .as_bytes()
+        .to_vec();
+        let cid = doc.add_object(Stream::new(Dictionary::new(), content));
+        let pages_id = doc.new_object_id();
+        let page_id = doc.add_object(dictionary! {
+            "Type" => "Page",
+            "Parent" => pages_id,
+            "MediaBox" => vec![0.into(), 0.into(), 612.into(), 792.into()],
+            "Contents" => cid,
+            "Resources" => dictionary! { "Font" => dictionary! { "F1" => font_id } },
+        });
+        doc.objects.insert(
+            pages_id,
+            Object::Dictionary(
+                dictionary! { "Type" => "Pages", "Kids" => vec![page_id.into()], "Count" => 1 },
+            ),
+        );
+        let catalog = doc.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages_id });
+        doc.trailer.set("Root", catalog);
+
+        let pg = extract(&doc, page_id);
+        let n_glyph = pg.glyphs.iter().find(|g| g.text == "n").unwrap();
+        assert!(n_glyph.upright);
+        assert!((n_glyph.size - 11.04).abs() < 1e-2);
+        let b_glyph = pg.glyphs.iter().find(|g| g.text == "B").unwrap();
+        assert_eq!(b_glyph.render_mode, 2);
+        let v_glyph = pg.glyphs.iter().find(|g| g.text == "V").unwrap();
+        assert!(!v_glyph.upright);
     }
 }
