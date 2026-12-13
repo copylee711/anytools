@@ -12,4 +12,4 @@ pub mod types;
 
 pub use engine::{EngineError, EngineInfo, EngineKind, OcrEngine};
 pub use review::{Guard, LineChange, ReviewOutcome, Reviewer};
-pub use types::{BlockSource, PageResult, Point, Quad, TextBlock};
+pub use types::{BlockSource, FormulaKind, PageResult, Point, Quad, TextBlock};

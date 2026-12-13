@@ -9,7 +9,7 @@ use anytools_core::review::ReviewSetup;
 use anytools_engines::llm::{self, LlmClient, LlmConfig, LlmSettings};
 use anytools_engines::online::{self, OnlineConfig, Preset};
 use anytools_engines::vlm::{VlmEngine, VlmReviewer};
-use anytools_engines::{ChainEngine, LocalConfig, LocalEngine};
+use anytools_engines::{ChainEngine, FormulaEngine, FormulaModel, LocalConfig, LocalEngine};
 
 use crate::secrets;
 use crate::settings::{EngineSettings, OnlineSettings, VlmSettings};
@@ -94,9 +94,13 @@ struct Pool {
     engines: Vec<Arc<LocalEngine>>,
 }
 
+/// 已加载的公式模型：(模型, 设备, 实例)。
+type FormulaSlot = Option<(String, String, Arc<FormulaModel>)>;
+
 pub struct EngineState {
     models_dir: PathBuf,
     pool: Mutex<Pool>,
+    formula: Mutex<FormulaSlot>,
 }
 
 impl EngineState {
@@ -107,7 +111,46 @@ impl EngineState {
                 key: None,
                 engines: Vec::new(),
             }),
+            formula: Mutex::new(None),
         }
+    }
+
+    /// 开启了公式识别时取得公式模型（首次加载可能需要下载数百 MB）；各任务共用一份。
+    pub fn formula_model(
+        &self,
+        settings: &EngineSettings,
+    ) -> Result<Option<Arc<FormulaModel>>, String> {
+        if !settings.formula {
+            return Ok(None);
+        }
+        let mut slot = self
+            .formula
+            .lock()
+            .map_err(|_| "公式模型状态已损坏".to_string())?;
+        if let Some((m, d, model)) = slot.as_ref()
+            && *m == settings.formula_model
+            && *d == settings.device
+        {
+            return Ok(Some(Arc::clone(model)));
+        }
+        *slot = None;
+        let model = Arc::new(
+            FormulaModel::new(
+                &settings.formula_model,
+                &LocalConfig {
+                    device: settings.device(),
+                    models_dir: Some(self.models_dir.clone()),
+                    ..Default::default()
+                },
+            )
+            .map_err(|e| e.to_string())?,
+        );
+        *slot = Some((
+            settings.formula_model.clone(),
+            settings.device.clone(),
+            Arc::clone(&model),
+        ));
+        Ok(Some(model))
     }
 
     /// 取得 `n` 个引擎实例（不足时加载；首次使用可能需要下载模型，耗时较长）。
@@ -117,9 +160,10 @@ impl EngineState {
         n: usize,
     ) -> Result<Vec<Arc<dyn OcrEngine>>, String> {
         let mut pool = self.pool.lock().map_err(|_| "引擎状态已损坏".to_string())?;
-        if pool.key.as_ref() != Some(settings) {
+        let key = settings.local_key();
+        if pool.key.as_ref() != Some(&key) {
             pool.engines.clear();
-            pool.key = Some(settings.clone());
+            pool.key = Some(key);
         }
         while pool.engines.len() < n.max(1) {
             let engine = LocalEngine::new(LocalConfig {
@@ -140,7 +184,7 @@ impl EngineState {
             .collect())
     }
 
-    /// 按设置的引擎链构造任务用的引擎，返回 (引擎列表, 链说明)。
+    /// 按设置的引擎链构造任务用的引擎；开启公式识别时每个引擎外面再包一层 [`FormulaEngine`]。
     /// `n` 为空时自动决定并行数：链中有本地引擎时按本地设置，否则按在线并发数。
     /// 没有密钥等无法构造的在线引擎直接跳过；全部不可用时报错。
     pub fn task_engines(
@@ -199,6 +243,7 @@ impl EngineState {
         if shared.is_empty() {
             return Err(format!("没有可用的引擎（{}）", errors.join("；")));
         }
+        let formula = self.formula_model(es)?;
         let ids: Vec<&str> = chain
             .iter()
             .copied()
@@ -231,10 +276,16 @@ impl EngineState {
                         })
                     })
                     .collect::<Result<Vec<_>, String>>()?;
-                Ok(if list.len() == 1 {
+                let engine = if list.len() == 1 {
                     Arc::clone(&list[0])
                 } else {
                     Arc::new(ChainEngine::new(list)) as Arc<dyn OcrEngine>
+                };
+                Ok(match &formula {
+                    Some(m) => {
+                        Arc::new(FormulaEngine::new(engine, Arc::clone(m))) as Arc<dyn OcrEngine>
+                    }
+                    None => engine,
                 })
             })
             .collect()

@@ -27,6 +27,16 @@ impl BlockSource {
     }
 }
 
+/// 公式类别。带此标记的文本块，`text` 为带定界符的 LaTeX：行内 `$…$`，独立 `$$…$$`。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FormulaKind {
+    /// 行内公式，与前后文字同处一行。
+    Inline,
+    /// 独立成行的公式。
+    Display,
+}
+
 /// 一个文本块：OCR 返回的一行（或一段）文字及其位置。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TextBlock {
@@ -44,6 +54,9 @@ pub struct TextBlock {
         skip_serializing_if = "BlockSource::is_default"
     )]
     pub source: BlockSource,
+    /// 公式识别得到的块；普通文字为 `None`。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub formula: Option<FormulaKind>,
 }
 
 fn default_end() -> String {
@@ -58,7 +71,19 @@ impl TextBlock {
             score,
             end: default_end(),
             source: BlockSource::Ocr,
+            formula: None,
         }
+    }
+
+    /// 公式块：`latex` 不带定界符，按类别包上 `$…$` 或 `$$…$$`。
+    pub fn formula(latex: &str, rect: [f32; 4], score: f32, kind: FormulaKind) -> Self {
+        let text = match kind {
+            FormulaKind::Inline => format!("${latex}$"),
+            FormulaKind::Display => format!("$${latex}$$"),
+        };
+        let mut b = Self::from_rect(text, rect, score);
+        b.formula = Some(kind);
+        b
     }
 
     /// 由轴对齐矩形 `(x0, y0, x1, y1)` 构造。
@@ -139,6 +164,24 @@ mod tests {
         let out = serde_json::to_string(&b).unwrap();
         assert!(out.contains("\"box\""));
         assert!(!out.contains("\"from\""));
+        assert!(!out.contains("\"formula\""));
+    }
+
+    #[test]
+    fn formula_block_wraps_delimiters() {
+        let a = TextBlock::formula("x^2", [0., 0., 10., 10.], 0.9, FormulaKind::Inline);
+        assert_eq!(a.text, "$x^2$");
+        let b = TextBlock::formula(
+            r"\frac{1}{2}",
+            [0., 0., 10., 10.],
+            0.9,
+            FormulaKind::Display,
+        );
+        assert_eq!(b.text, r"$$\frac{1}{2}$$");
+        let json = serde_json::to_string(&b).unwrap();
+        assert!(json.contains(r#""formula":"display""#));
+        let back: TextBlock = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.formula, Some(FormulaKind::Display));
     }
 
     #[test]

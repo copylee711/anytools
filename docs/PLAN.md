@@ -278,6 +278,22 @@ AnyTools 是一个本地优先的 OCR 桌面应用。它用 Tauri 2 + Vue 3 重�
     - MCM《Contest AI Policy》2 页：30 段，5.9 s。
     - MCM 海报（纯图片）：OCR 后 11 段，3.2 s。
   - 待做：裁剪 / 对照裁剪（手机阅读）、竖排文字、Form XObject 内文字的翻译、页面级流水线（版面分析与翻译重叠）、MCP 工具 `translate_pdf`。
+- [x] **公式识别**（2026-12-13，用户提出：扫描件里的公式复制出来是零散的 Unicode 字符）：
+  - 原因：本地 PP-OCR 和 PaddleOCR AI Studio 引擎（`PP-OCRv5`）都只按文字行识别，分式、上下标等二维结构会被拆成单个字符。
+  - `anytools-engines::layout`：PP-DocLayout 版面模型从翻译 crate 移到引擎 crate，翻译与公式识别共用。
+  - `anytools-engines::formula`：
+    - `FormulaModel`：PP-DocLayoutV3 找出行内公式与独立公式，裁剪后由 PP-FormulaNet_plus（M / S / L，默认 M，约 590 MB）批量识别成 LaTeX。
+    - `FormulaEngine` 可包装任意按行识别的引擎（本地、在线、引擎链）：先用周围背景色涂掉公式区域，再识别文字，避免公式残片；然后把行内公式与同行文字拼成一行，否则 Umi 的多栏解析会把被公式隔开的几段当成不同的栏。
+    - 公式步骤出错时退回普通识别。
+  - 数据模型：`TextBlock.formula`（`inline` / `display`），`text` 为 `$…$` / `$$…$$`。复制、txt / md / jsonl 导出、PDF 文字层都直接得到 LaTeX。VLM 复核跳过含公式的行。
+  - 转 Markdown：MinerU 优先。没有 Token，或 MinerU 遇到网络、鉴权、额度、超时等错误时，PDF 和图片改用本地识别（`anytools_pdf::markdown`），输出位置与 MinerU 相同，只有文字和公式，不含图片与表格结构。
+  - 命令行：`--formula[=模型]`（ocr / bench / pdf / mcp），`anytools md` 增加 `--local`、`--no-fallback`、`--formula-model`、`--device`。
+  - 桌面端：设置 → 识别引擎 → “数学公式”（开关与模型，默认关闭）；文档页的“转 Markdown”在 MinerU 不可用时自动本地识别，进度显示“本地识别”。
+  - 验收（《数学分析 第4版 下册》第 40–42 页，本机 DirectML）：
+    - MinerU（vlm）3 页 24.8 s，公式基本全对。
+    - 本地：3 页 46 个公式，48 s；不开公式时 2.7 s。公式多的第 42 页（30 个）约 23 s（CPU 30 s）。LaTeX 结构正确，少数上下限和符号认错（如 `\nu` → `v`、`-\infty` → `-a`），双重极限下标只认出一行。
+    - 文字层：pdftotext 提取第 40 页，独立公式为 `$$…$$`，行内为 `1. 设 $\mid x\mid<1,\mid y\mid<1$,证明：`。
+  - 未做：PaddleOCR AI Studio 的 `PP-StructureV3` / `PaddleOCR-VL`（可输出 LaTeX）尚未接入；MinerU 的 hybrid 后端只给独立公式精确坐标，行内公式只有所在段落的框，因此文字层不用 MinerU 的公式；桌面端设置与“转 Markdown”后备流程待用户实机确认。
 - [ ] M7 ← 下一步
 
 ### 新增里程碑：Agent 集成（用户 2026-11-25 提出，排在 M3 之后，可按需提前）
@@ -304,7 +320,7 @@ AnyTools 是一个本地优先的 OCR 桌面应用。它用 Tauri 2 + Vue 3 重�
 | 复杂 PDF（旋转页、CropBox 偏移、对象流、加密） | 坐标变换单测覆盖；失败页降级为跳过并记录日志，不中断整份文档                      |
 | 在线服务排队慢 / 配额                          | 任务面板显示排队状态；超时后可回退到本地引擎                                      |
 | VLM 幻觉或改错                                 | 只修改不新增行，编辑距离阈值，记录修改日志，可一键撤销                            |
-| 数学公式识别差                                 | 文字层场景接受；需要 LaTeX 时走 MinerU 或 VLM 的 Markdown 输出                    |
+| 数学公式识别差                                 | 可选开启本地公式识别（PP-FormulaNet，输出 LaTeX）；转 Markdown 时 MinerU 优先     |
 
 ## 6. 仓库与提交约定
 

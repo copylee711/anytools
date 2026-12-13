@@ -5,11 +5,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
+use anytools_core::{EngineError, OcrEngine};
 use anytools_engines::online::{self, Preset, mineru};
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
-use crate::engines;
+use crate::commands::PdfState;
+use crate::engines::{self, EngineState};
 use crate::jobs::{JobEvent, Jobs};
 use crate::secrets;
 use crate::settings::SettingsState;
@@ -156,19 +158,20 @@ pub struct MineruJob {
     pub out_dir: String,
 }
 
-/// 启动 MinerU 转 Markdown 任务，逐个文件串行处理（服务端排队，本地并发意义不大）。
+/// 启动转 Markdown 任务，逐个文件串行处理。优先用 MinerU（服务端排队，本地并发意义不大）；
+/// 未配置令牌或 MinerU 失败（网络、额度、超时等）时，PDF 与图片改用本地识别（开启公式识别）。
 #[tauri::command]
 pub fn mineru_start(
     app: AppHandle,
     settings: State<'_, SettingsState>,
     jobs_state: State<'_, Arc<Jobs>>,
+    pdf: State<'_, PdfState>,
     args: MineruJob,
 ) -> Result<u64, String> {
     let preset = online::mineru_preset();
     let config = engines::online_config(&preset, &settings.online());
-    if config.get("token").is_none() {
-        return Err("请先在设置 → 在线引擎中填写 MinerU 的 API Token".into());
-    }
+    let has_token = config.get("token").is_some();
+    let pdf = pdf.get()?;
     let jobs_state = Arc::clone(&jobs_state);
     let (job, cancel) = jobs_state.register();
     std::thread::spawn(move || {
@@ -176,6 +179,8 @@ pub fn mineru_start(
             let _ = app.emit("job", e);
         };
         let mut outputs = Vec::new();
+        // 本地后备引擎，第一次需要时才加载
+        let mut local: Option<Result<Vec<Arc<dyn OcrEngine>>, String>> = None;
         for (i, f) in args.files.iter().enumerate() {
             if cancel.load(std::sync::atomic::Ordering::Relaxed) {
                 break;
@@ -193,28 +198,79 @@ pub fn mineru_start(
                 page_ranges: Some(args.pages.clone()),
                 deadline_secs: 0,
             };
-            let r = mineru::convert(input, &out, &opts, &cancel, |p| {
-                let (stage, done, total) = match p {
-                    mineru::Progress::Uploading => ("uploading".to_owned(), 0, 0),
-                    mineru::Progress::Running {
-                        state,
-                        extracted,
+            let r = if !has_token {
+                Err(EngineError::NotConfigured(
+                    "未配置 MinerU 的 API Token".into(),
+                ))
+            } else {
+                mineru::convert(input, &out, &opts, &cancel, |p| {
+                    let (stage, done, total) = match p {
+                        mineru::Progress::Uploading => ("uploading".to_owned(), 0, 0),
+                        mineru::Progress::Running {
+                            state,
+                            extracted,
+                            total,
+                        } => (state, extracted as usize, total as usize),
+                        mineru::Progress::Downloading => ("downloading".to_owned(), 0, 0),
+                    };
+                    emit(JobEvent::Progress {
+                        job,
+                        file: i,
+                        stage,
+                        done,
                         total,
-                    } => (state, extracted as usize, total as usize),
-                    mineru::Progress::Downloading => ("downloading".to_owned(), 0, 0),
-                };
-                emit(JobEvent::Progress {
-                    job,
-                    file: i,
-                    stage,
-                    done,
-                    total,
-                });
-            });
+                    });
+                })
+                .map(|o| o.markdown)
+            };
+            let r = match r {
+                Err(e) if e.should_fallback() && anytools_pdf::markdown::supported(input) => {
+                    tracing::warn!(error = %e, "MinerU 不可用，改用本地识别");
+                    emit(JobEvent::Progress {
+                        job,
+                        file: i,
+                        stage: "local".into(),
+                        done: 0,
+                        total: 0,
+                    });
+                    let engines = local.get_or_insert_with(|| local_engines(&app));
+                    match engines {
+                        Ok(engines) => {
+                            let (mut done, mut total) = (0usize, 0usize);
+                            anytools_pdf::markdown::convert_local(
+                                &pdf,
+                                engines,
+                                input,
+                                &out,
+                                &args.pages,
+                                &cancel,
+                                |p| {
+                                    use anytools_pdf::pipeline::Progress;
+                                    match p {
+                                        Progress::Planned { to_ocr, .. } => total = to_ocr,
+                                        Progress::Page(_) => done += 1,
+                                        _ => return,
+                                    }
+                                    emit(JobEvent::Progress {
+                                        job,
+                                        file: i,
+                                        stage: "local".into(),
+                                        done,
+                                        total,
+                                    });
+                                },
+                            )
+                            .map_err(|le| format!("MinerU：{e}；本地识别：{le}"))
+                        }
+                        Err(le) => Err(format!("MinerU：{e}；本地引擎：{le}")),
+                    }
+                }
+                other => other.map_err(|e| e.to_string()),
+            };
             let elapsed_ms = start.elapsed().as_millis() as u64;
             match r {
-                Ok(o) => {
-                    let md = o.markdown.display().to_string();
+                Ok(md) => {
+                    let md = md.display().to_string();
                     outputs.push(md.clone());
                     emit(JobEvent::FileDone {
                         job,
@@ -232,7 +288,7 @@ pub fn mineru_start(
                     job,
                     file: i,
                     ok: false,
-                    error: Some(e.to_string()),
+                    error: Some(e),
                     elapsed_ms,
                     outputs: vec![],
                     report: None,
@@ -250,4 +306,13 @@ pub fn mineru_start(
         jobs_state.finish(job);
     });
     Ok(job)
+}
+
+/// 本地转 Markdown 用的引擎：设置里的引擎链，强制开启公式识别。
+fn local_engines(app: &AppHandle) -> Result<Vec<Arc<dyn OcrEngine>>, String> {
+    let st = app.state::<SettingsState>();
+    let mut es = st.engine();
+    es.formula = true;
+    app.state::<EngineState>()
+        .task_engines(&es, &st.online(), &st.vlm(), None)
 }

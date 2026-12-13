@@ -20,6 +20,10 @@ pub struct EngineSettings {
     /// 并行识别实例数；0 为自动（GPU 1，CPU 2）。
     pub workers: usize,
     pub textline_orientation: bool,
+    /// 识别数学公式并输出 LaTeX（截图、批量、文档都生效）。
+    pub formula: bool,
+    /// 公式识别模型，见 `anytools_engines::formula::MODELS`。
+    pub formula_model: String,
 }
 
 impl Default for EngineSettings {
@@ -29,6 +33,8 @@ impl Default for EngineSettings {
             device: "auto".into(),
             workers: 0,
             textline_orientation: false,
+            formula: false,
+            formula_model: anytools_engines::formula::DEFAULT_MODEL.into(),
         }
     }
 }
@@ -39,6 +45,14 @@ impl EngineSettings {
     }
     pub fn device(&self) -> Device {
         self.device.parse().unwrap_or_default()
+    }
+    /// 决定本地引擎实例的字段（公式设置不影响本地引擎，改动时不必重建）。
+    pub fn local_key(&self) -> EngineSettings {
+        EngineSettings {
+            formula: false,
+            formula_model: String::new(),
+            ..self.clone()
+        }
     }
     pub fn worker_count(&self) -> usize {
         match self.workers {

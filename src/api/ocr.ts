@@ -9,6 +9,8 @@ export interface TextBlock {
   score: number;
   end: string;
   from?: "ocr" | "text" | "reviewed";
+  /** 公式块：text 为带定界符的 LaTeX（行内 $…$，独立 $$…$$）。 */
+  formula?: "inline" | "display";
 }
 
 export interface PageResult {

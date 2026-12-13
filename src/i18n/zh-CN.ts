@@ -113,11 +113,11 @@ export default {
     suffixHint: "如 书名.ocr.pdf",
     alsoExport: "同时导出文本",
     engineMode: "处理方式",
-    engineModes: { pages: "逐页识别", mineru: "MinerU 转 Markdown" },
+    engineModes: { pages: "逐页识别", mineru: "转 Markdown" },
     engineModeHint: {
       pages: "按设置里的引擎顺序逐页识别，生成可搜索 PDF 或导出文本。",
       mineru:
-        "整份文档上传到 MinerU，输出 Markdown（公式为 LaTeX、表格为 HTML、图片单独保存），放在“输出目录/文件名/”下。需要在设置里填写 MinerU 的 Token。",
+        "优先把整份文档上传到 MinerU，输出 Markdown（公式为 LaTeX、表格为 HTML、图片单独保存），放在“输出目录/文件名/”下。没有填写 MinerU 的 Token 或 MinerU 失败时，PDF 和图片改用本地识别：只有文字和公式（LaTeX），没有图片和表格结构。",
     },
     stages: {
       uploading: "上传中",
@@ -126,6 +126,7 @@ export default {
       running: "解析中",
       converting: "转换中",
       downloading: "下载结果",
+      local: "本地识别",
     },
   },
   qrcode: {
@@ -174,6 +175,17 @@ export default {
     workersHint: "同时识别的页面 / 图片数",
     textline: "文字行方向分类",
     textlineHint: "识别倒置的文字行，略慢",
+    formula: "数学公式",
+    formulaHint:
+      "先用版面分析找出公式，再识别成 LaTeX：行内公式写成 $…$，独立公式写成 $$…$$，复制、导出文本和 PDF 文字层里都是 LaTeX。每个公式约 0.5 s，公式多的页面会明显变慢；模型首次使用时下载。",
+    formulaEnable: "识别公式",
+    formulaEnableHint: "截图、批量和文档识别都生效",
+    formulaModel: "公式模型",
+    formulaModels: {
+      "pp-formulanet_plus-m": "标准（约 590 MB）",
+      "pp-formulanet_plus-s": "小（约 230 MB，较快）",
+      "pp-formulanet_plus-l": "大（约 730 MB，较慢）",
+    },
     appearance: "外观",
     theme: "主题",
     themes: { system: "跟随系统", light: "浅色", dark: "深色" },

@@ -115,11 +115,11 @@ const en: typeof zhCN = {
     suffixHint: "e.g. book.ocr.pdf",
     alsoExport: "Also export text",
     engineMode: "Method",
-    engineModes: { pages: "Page by page", mineru: "MinerU → Markdown" },
+    engineModes: { pages: "Page by page", mineru: "To Markdown" },
     engineModeHint: {
       pages: "Recognize each page with the engine order from Settings, then write a searchable PDF or export text.",
       mineru:
-        "Upload the whole document to MinerU and get Markdown (LaTeX formulas, HTML tables, extracted images) under “output folder/file name/”. Requires a MinerU token in Settings.",
+        "Upload the whole document to MinerU first and get Markdown (LaTeX formulas, HTML tables, extracted images) under “output folder/file name/”. Without a MinerU token, or when MinerU fails, PDFs and images are recognized locally instead: text and LaTeX formulas only, no images or table structure.",
     },
     stages: {
       uploading: "Uploading",
@@ -128,6 +128,7 @@ const en: typeof zhCN = {
       running: "Parsing",
       converting: "Converting",
       downloading: "Downloading",
+      local: "Recognizing locally",
     },
   },
   qrcode: {
@@ -188,6 +189,17 @@ const en: typeof zhCN = {
     workersHint: "Pages / images recognized in parallel",
     textline: "Text line orientation",
     textlineHint: "Detect upside-down lines; slightly slower",
+    formula: "Math formulas",
+    formulaHint:
+      "Find formulas with layout analysis and recognize them as LaTeX: inline formulas become $…$ and display formulas $$…$$ in copied text, exported text and the PDF text layer. About 0.5 s per formula, so formula-heavy pages get noticeably slower. The model downloads on first use.",
+    formulaEnable: "Recognize formulas",
+    formulaEnableHint: "Applies to screenshots, image batches and documents",
+    formulaModel: "Formula model",
+    formulaModels: {
+      "pp-formulanet_plus-m": "Standard (~590 MB)",
+      "pp-formulanet_plus-s": "Small (~230 MB, faster)",
+      "pp-formulanet_plus-l": "Large (~730 MB, slower)",
+    },
     appearance: "Appearance",
     theme: "Theme",
     themes: { system: "System", light: "Light", dark: "Dark" },

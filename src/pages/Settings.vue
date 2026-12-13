@@ -11,6 +11,9 @@ import { appInfo, type AppInfo } from "../api/app";
 import AppIcon from "../components/AppIcon.vue";
 import Group from "../components/ui/Group.vue";
 import Row from "../components/ui/Row.vue";
+
+/** 公式识别模型（与 anytools_engines::formula::MODELS 对应） */
+const formulaModels = ["pp-formulanet_plus-m", "pp-formulanet_plus-s", "pp-formulanet_plus-l"] as const;
 import HotkeyInput from "../components/ui/HotkeyInput.vue";
 import OnlineEngines from "../components/OnlineEngines.vue";
 import VlmSettings from "../components/VlmSettings.vue";
@@ -197,6 +200,19 @@ const models = ["pp-ocrv6-tiny", "pp-ocrv6-small", "pp-ocrv6-medium", "pp-ocrv5-
             </Row>
             <Row :label="t('settings.textline')" :hint="t('settings.textlineHint')">
               <NSwitch v-model:value="settings.s.engine.textlineOrientation" />
+            </Row>
+          </Group>
+          <Group :title="t('settings.formula')" :footer="t('settings.formulaHint')">
+            <Row :label="t('settings.formulaEnable')" :hint="t('settings.formulaEnableHint')">
+              <NSwitch v-model:value="settings.s.engine.formula" />
+            </Row>
+            <Row :label="t('settings.formulaModel')">
+              <NSelect
+                v-model:value="settings.s.engine.formulaModel"
+                size="small"
+                style="width: 220px"
+                :options="formulaModels.map((m) => ({ label: t(`settings.formulaModels.${m}`), value: m }))"
+              />
             </Row>
           </Group>
         </template>

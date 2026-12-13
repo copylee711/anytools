@@ -75,6 +75,7 @@ tool_timeout_sec = 120
 - `anytools mcp --device cpu`：不用显卡。
 - `anytools mcp --model pp-ocrv6-medium`：使用更准、更慢的模型。
 - `anytools mcp --engine paddle_aistudio,local`：先用在线引擎，失败时回退本地。密钥从环境变量读取，变量名见 `anytools engines`。
+- `anytools mcp --formula`：识别数学公式，返回的文字里公式为 LaTeX（`$…$` / `$$…$$`）。每个公式约 0.5 s，适合理工科课本。已识别过的页有缓存，开启前读过的页要删除缓存目录 `%LOCALAPPDATA%\anytools\pages\` 才会重新识别。
 
 ## 3. 在线引擎的凭据
 

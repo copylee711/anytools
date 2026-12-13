@@ -14,6 +14,10 @@ export interface Settings {
     device: "auto" | "cpu" | "directml" | "cuda";
     workers: number;
     textlineOrientation: boolean;
+    /** 识别数学公式并输出 LaTeX */
+    formula: boolean;
+    /** 公式模型：pp-formulanet_plus-m / -s / -l */
+    formulaModel: string;
   };
   ui: { theme: "system" | "light" | "dark"; language: "auto" | "zh-CN" | "en" };
   screenshot: { parser: ParserKey; copy: boolean; popMainWindow: boolean; hideWindow: boolean };
@@ -23,7 +27,7 @@ export interface Settings {
     write: { format: string; width: number; height: number; quietZone: number; ecLevel: string };
   };
   doc: {
-    /** pages：逐页识别并写文字层；mineru：用 MinerU 在线转 Markdown */
+    /** pages：逐页识别并写文字层；mineru：转 Markdown（MinerU 优先，不可用时本地识别） */
     engineMode: "pages" | "mineru";
     mode: LayerMode;
     pages: string;
@@ -85,7 +89,14 @@ const defaultOutput = (formats: OutputArgs["formats"]): OutputArgs => ({
 
 export function defaultSettings(): Settings {
   return {
-    engine: { model: "pp-ocrv6-small", device: "auto", workers: 0, textlineOrientation: false },
+    engine: {
+      model: "pp-ocrv6-small",
+      device: "auto",
+      workers: 0,
+      textlineOrientation: false,
+      formula: false,
+      formulaModel: "pp-formulanet_plus-m",
+    },
     ui: { theme: "system", language: "auto" },
     screenshot: { parser: "multi_para", copy: true, popMainWindow: true, hideWindow: true },
     hotkeys: { screenshot: "F4", paste: "", reScreenshot: "", qrScreenshot: "" },

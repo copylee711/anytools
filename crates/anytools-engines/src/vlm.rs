@@ -34,10 +34,12 @@ pub(crate) fn id_texts(v: &Value, key: &str) -> Vec<(usize, String)> {
         .collect()
 }
 
+/// 交给复核的行：“编号: 文本”。含公式（LaTeX）的行不送审，避免模型改写公式。
 fn numbered(page: &PageResult) -> String {
     page.blocks
         .iter()
         .enumerate()
+        .filter(|(_, b)| b.formula.is_none())
         .map(|(i, b)| format!("{i}: {}", b.text))
         .collect::<Vec<_>>()
         .join("\n")
@@ -86,7 +88,8 @@ impl Reviewer for VlmReviewer {
         let v = self
             .client
             .ask_json(image, &format!("{REVIEW_PROMPT}{}", numbered(page)))?;
-        let fixes = id_texts(&v, "fixes");
+        let mut fixes = id_texts(&v, "fixes");
+        fixes.retain(|(i, _)| page.blocks.get(*i).is_some_and(|b| b.formula.is_none()));
         Ok(ReviewOutcome {
             changes: review::evaluate(page, &fixes, &self.guard),
             elapsed_ms: start.elapsed().as_millis() as u64,

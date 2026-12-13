@@ -6,6 +6,7 @@
 //! 3. 开发环境下仓库内的 `vendor/pdfium/<平台>/`（由 `scripts/fetch-pdfium.ps1` 下载）；
 //! 4. 系统库。
 
+pub mod markdown;
 pub mod pipeline;
 pub mod textlayer;
 

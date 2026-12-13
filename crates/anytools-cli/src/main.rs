@@ -13,9 +13,14 @@ use anytools_core::tbpu::Parser as Tbpu;
 use std::sync::Arc;
 
 use anytools_engines::credentials;
+use anytools_engines::formula;
 use anytools_engines::online::{self, mineru};
 use anytools_engines::vlm::{self, VlmClient, VlmConfig, VlmEngine};
-use anytools_engines::{ChainEngine, Device, LocalConfig, LocalEngine, LocalModel};
+use anytools_engines::{
+    ChainEngine, Device, FormulaEngine, FormulaModel, LocalConfig, LocalEngine, LocalModel,
+};
+use anytools_pdf::PdfTool;
+use anytools_pdf::pipeline::{PageStatus, Progress};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 
 #[derive(Parser)]
@@ -31,7 +36,8 @@ enum Command {
     Ocr(OcrArgs),
     /// 对 PDF 页面做识别测速（渲染 + OCR），输出每页用时与汇总
     Bench(BenchArgs),
-    /// 用 MinerU 在线服务把文档转成 Markdown（公式为 LaTeX），需要 ANYTOOLS_MINERU_TOKEN
+    /// 把文档转成 Markdown（公式为 LaTeX）：优先用 MinerU 在线服务；未配置令牌或请求失败时
+    /// 改用本地识别（PP-OCR + 公式识别，只支持 PDF 与图片）
     Md(MdArgs),
     /// 列出可用的在线引擎及其密钥环境变量
     Engines,
@@ -84,14 +90,38 @@ struct MdArgs {
     /// 页码范围，如 1-10,15
     #[arg(long)]
     pages: Option<String>,
-    /// 模型：vlm（精度高）/ pipeline（速度快）
+    /// MinerU 模型：vlm（精度高）/ pipeline（速度快）
     #[arg(long, default_value = "vlm")]
     model: String,
+    /// 不用 MinerU，直接本地识别
+    #[arg(long)]
+    local: bool,
+    /// MinerU 失败时不改用本地识别，直接报错
+    #[arg(long, conflicts_with = "local")]
+    no_fallback: bool,
+    /// 本地识别的公式模型：pp-formulanet_plus-m / pp-formulanet_plus-s / pp-formulanet_plus-l
+    #[arg(long, default_value = formula::DEFAULT_MODEL)]
+    formula_model: String,
+    /// 本地识别的推理设备：auto / cpu / directml[:N] / cuda[:N]
+    #[arg(long, default_value = "auto")]
+    device: Device,
 }
 
 fn run_md(args: MdArgs) -> Result<()> {
+    if args.local {
+        return run_md_local(&args);
+    }
     let preset = online::mineru_preset();
     let mut config = credentials::online_config(&preset);
+    if config.get("token").is_none() {
+        if args.no_fallback {
+            anyhow::bail!(
+                "未配置 MinerU 令牌（运行 `anytools auth` 或设置 ANYTOOLS_MINERU_TOKEN）"
+            );
+        }
+        eprintln!("未配置 MinerU 令牌，改用本地识别");
+        return run_md_local(&args);
+    }
     config
         .fields
         .insert("model_version".into(), args.model.clone());
@@ -130,9 +160,84 @@ fn run_md(args: MdArgs) -> Result<()> {
             }
             mineru::Progress::Downloading => eprintln!("下载结果…"),
         },
-    )?;
+    );
+    let result = match result {
+        Ok(r) => r,
+        Err(e) if e.should_fallback() && !args.no_fallback => {
+            eprintln!("MinerU 失败：{e}；改用本地识别");
+            return run_md_local(&args);
+        }
+        Err(e) => return Err(e.into()),
+    };
     eprintln!("完成，用时 {:.1} s", t.elapsed().as_secs_f64());
     println!("{}", result.markdown.display());
+    Ok(())
+}
+
+/// 本地转 Markdown：本地 PP-OCR + 公式识别。
+fn run_md_local(args: &MdArgs) -> Result<()> {
+    if !anytools_pdf::markdown::supported(&args.input) {
+        anyhow::bail!("本地识别只支持 PDF 和图片：{}", args.input.display());
+    }
+    let out = args
+        .output
+        .clone()
+        .or_else(|| args.input.parent().map(PathBuf::from))
+        .unwrap_or_default();
+    let t = Instant::now();
+    eprintln!(
+        "加载本地模型（公式模型 {}，首次使用需下载）…",
+        args.formula_model
+    );
+    let models_dir = Some(default_models_dir());
+    let formula = Arc::new(
+        FormulaModel::new(
+            &args.formula_model,
+            &LocalConfig {
+                device: args.device,
+                models_dir: models_dir.clone(),
+                ..Default::default()
+            },
+        )
+        .context("加载公式模型失败")?,
+    );
+    let local = LocalEngine::new(LocalConfig {
+        device: args.device,
+        models_dir,
+        ..Default::default()
+    })
+    .context("加载本地引擎失败")?;
+    let engine: Arc<dyn OcrEngine> = Arc::new(FormulaEngine::new(Arc::new(local), formula));
+    let pdf = PdfTool::new()?;
+    let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    {
+        let cancel = Arc::clone(&cancel);
+        let _ =
+            ctrlc::set_handler(move || cancel.store(true, std::sync::atomic::Ordering::Relaxed));
+    }
+    let mut done = 0usize;
+    let mut total = 0usize;
+    let md = anytools_pdf::markdown::convert_local(
+        &pdf,
+        &[engine],
+        &args.input,
+        &out,
+        args.pages.as_deref().unwrap_or(""),
+        &cancel,
+        |p| match p {
+            Progress::Planned { to_ocr, .. } => total = to_ocr,
+            Progress::Page(r) => {
+                done += 1;
+                if let PageStatus::Failed { error } = &r.status {
+                    eprintln!("第 {} 页识别失败：{error}", r.page);
+                }
+                eprintln!("{done}/{total}（{:.0} s）", t.elapsed().as_secs_f64());
+            }
+            _ => {}
+        },
+    )?;
+    eprintln!("完成，用时 {:.1} s", t.elapsed().as_secs_f64());
+    println!("{}", md.display());
     Ok(())
 }
 
@@ -240,6 +345,10 @@ pub(crate) struct EngineArgs {
     /// 启用文本行方向分类
     #[arg(long)]
     textline_orientation: bool,
+    /// 识别数学公式并输出 LaTeX（行内 `$…$`，独立 `$$…$$`）。可用 `--formula=<模型>` 指定：
+    /// pp-formulanet_plus-m（默认，约 590 MB）/ pp-formulanet_plus-s / pp-formulanet_plus-l
+    #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = formula::DEFAULT_MODEL, value_name = "MODEL")]
+    pub(crate) formula: Option<String>,
 }
 
 impl EngineArgs {
@@ -268,6 +377,7 @@ impl EngineArgs {
                 .with_context(|| format!("{id} 初始化失败"))?;
             shared.push(Some(e));
         }
+        let formula_model = self.formula_model()?;
         (0..n.max(1))
             .map(|_| {
                 let list = shared
@@ -290,13 +400,39 @@ impl EngineArgs {
                         }
                     })
                     .collect::<Result<Vec<_>>>()?;
-                Ok(if list.len() == 1 {
+                let engine = if list.len() == 1 {
                     list.into_iter().next().unwrap_or_else(|| unreachable!())
                 } else {
                     Arc::new(ChainEngine::new(list)) as Arc<dyn OcrEngine>
+                };
+                Ok(match &formula_model {
+                    Some(m) => {
+                        Arc::new(FormulaEngine::new(engine, Arc::clone(m))) as Arc<dyn OcrEngine>
+                    }
+                    None => engine,
                 })
             })
             .collect()
+    }
+
+    /// `--formula` 指定时加载公式模型（各并行实例共用一份）。
+    fn formula_model(&self) -> Result<Option<Arc<FormulaModel>>> {
+        let Some(name) = self.formula.as_deref() else {
+            return Ok(None);
+        };
+        let t = Instant::now();
+        let m = FormulaModel::new(
+            name,
+            &LocalConfig {
+                device: self.device,
+                threads: self.threads,
+                models_dir: Some(self.models_dir.clone().unwrap_or_else(default_models_dir)),
+                ..Default::default()
+            },
+        )
+        .context("加载公式模型失败")?;
+        tracing::info!("公式模型加载耗时 {:?}", t.elapsed());
+        Ok(Some(Arc::new(m)))
     }
 
     pub(crate) fn uses_local(&self) -> bool {

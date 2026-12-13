@@ -50,6 +50,12 @@ pub enum TranslateError {
     Cancelled,
 }
 
+impl From<anytools_core::EngineError> for TranslateError {
+    fn from(e: anytools_core::EngineError) -> Self {
+        TranslateError::Model(e.to_string())
+    }
+}
+
 /// 翻译选项（设置文件 `translate` 字段与前端共用，camelCase）。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -505,7 +511,7 @@ pub fn translate_pdf(
                     })
                     .collect(),
                 Err(e) => {
-                    err = Some(e);
+                    err = Some(e.into());
                     return false;
                 }
             };
