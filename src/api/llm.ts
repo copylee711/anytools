@@ -63,6 +63,7 @@ export const FEATURES = [
   { key: "terms", vision: false },
   { key: "review", vision: true },
   { key: "ocr", vision: true },
+  { key: "formula", vision: true },
 ] as const;
 
 export type FeatureKey = (typeof FEATURES)[number]["key"];

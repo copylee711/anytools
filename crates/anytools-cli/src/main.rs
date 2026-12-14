@@ -107,7 +107,8 @@ struct MdArgs {
     /// 不指定时用 PaddleOCR-VL-1.5，排队已满再改用 PP-StructureV3
     #[arg(long, default_value = "")]
     paddle_model: String,
-    /// 本地识别的公式模型：pp-formulanet_plus-m / pp-formulanet_plus-s / pp-formulanet_plus-l
+    /// 本地识别的公式模型：pp-formulanet_plus-m / pp-formulanet_plus-s / pp-formulanet_plus-l，
+    /// 或 `llm[:服务[:模型]]` 交给视觉大模型
     #[arg(long, default_value = formula::DEFAULT_MODEL)]
     formula_model: String,
     /// 本地识别的推理设备：auto / cpu / directml[:N] / cuda[:N]
@@ -257,17 +258,14 @@ fn run_md_local(
         args.formula_model
     );
     let models_dir = Some(default_models_dir());
-    let formula = Arc::new(
-        FormulaModel::new(
-            &args.formula_model,
-            &LocalConfig {
-                device: args.device,
-                models_dir: models_dir.clone(),
-                ..Default::default()
-            },
-        )
-        .context("加载公式模型失败")?,
-    );
+    let formula = Arc::new(load_formula(
+        &args.formula_model,
+        &LocalConfig {
+            device: args.device,
+            models_dir: models_dir.clone(),
+            ..Default::default()
+        },
+    )?);
     let local = LocalEngine::new(LocalConfig {
         device: args.device,
         models_dir,
@@ -298,6 +296,22 @@ fn run_md_local(
         },
     )?;
     Ok(md)
+}
+
+/// 加载公式识别：本地模型键名，或 `llm[:服务[:模型]]` 用视觉大模型（服务默认 deepseek）。
+fn load_formula(spec: &str, local: &LocalConfig) -> Result<FormulaModel> {
+    if spec == formula::LLM_MODEL || spec.starts_with("llm:") {
+        let mut parts = spec.splitn(3, ':').skip(1);
+        let provider = parts.next().filter(|s| !s.is_empty()).unwrap_or("deepseek");
+        let model = parts.next().unwrap_or("");
+        let client = vlm_client(provider, model, "")?;
+        eprintln!(
+            "公式交给视觉大模型 {provider} / {} 识别（会把公式截图发给该服务）",
+            client.model()
+        );
+        return FormulaModel::with_llm(client, local).context("加载版面模型失败");
+    }
+    FormulaModel::new(spec, local).context("加载公式模型失败")
 }
 
 /// 按服务预设构造 VLM 客户端。密钥、模型、地址都按“环境变量 → 凭据管理器（anytools auth）”取值。
@@ -405,7 +419,8 @@ pub(crate) struct EngineArgs {
     #[arg(long)]
     textline_orientation: bool,
     /// 识别数学公式并输出 LaTeX（行内 `$…$`，独立 `$$…$$`）。可用 `--formula=<模型>` 指定：
-    /// pp-formulanet_plus-m（默认，约 590 MB）/ pp-formulanet_plus-s / pp-formulanet_plus-l
+    /// pp-formulanet_plus-m（默认，约 590 MB）/ pp-formulanet_plus-s / pp-formulanet_plus-l，
+    /// 或 `llm[:服务[:模型]]` 交给视觉大模型（如 `--formula=llm`、`--formula=llm:qwen:qwen-vl-plus`，快很多，会上传公式截图）
     #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = formula::DEFAULT_MODEL, value_name = "MODEL")]
     pub(crate) formula: Option<String>,
 }
@@ -480,7 +495,7 @@ impl EngineArgs {
             return Ok(None);
         };
         let t = Instant::now();
-        let m = FormulaModel::new(
+        let m = load_formula(
             name,
             &LocalConfig {
                 device: self.device,
@@ -488,8 +503,7 @@ impl EngineArgs {
                 models_dir: Some(self.models_dir.clone().unwrap_or_else(default_models_dir)),
                 ..Default::default()
             },
-        )
-        .context("加载公式模型失败")?;
+        )?;
         tracing::info!("公式模型加载耗时 {:?}", t.elapsed());
         Ok(Some(Arc::new(m)))
     }

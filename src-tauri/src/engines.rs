@@ -9,7 +9,9 @@ use anytools_core::review::ReviewSetup;
 use anytools_engines::llm::{self, LlmClient, LlmConfig, LlmSettings};
 use anytools_engines::online::{self, OnlineConfig, Preset};
 use anytools_engines::vlm::{VlmEngine, VlmReviewer};
-use anytools_engines::{ChainEngine, FormulaEngine, FormulaModel, LocalConfig, LocalEngine};
+use anytools_engines::{
+    ChainEngine, FormulaEngine, FormulaModel, LocalConfig, LocalEngine, formula,
+};
 
 use crate::secrets;
 use crate::settings::{EngineSettings, OnlineSettings, VlmSettings};
@@ -21,6 +23,7 @@ pub fn llm_client(s: &LlmSettings, feature: &str) -> Result<LlmClient, String> {
         llm::feature::OCR => "视觉大模型识别",
         llm::feature::TRANSLATE => "文档翻译",
         llm::feature::TERMS => "术语提取",
+        llm::feature::FORMULA => "公式识别",
         _ => feature,
     };
     let (p, model) = s
@@ -94,7 +97,7 @@ struct Pool {
     engines: Vec<Arc<LocalEngine>>,
 }
 
-/// 已加载的公式模型：(模型, 设备, 实例)。
+/// 已加载的公式模型：(模型或大模型目标, 设备, 实例)。
 type FormulaSlot = Option<(String, String, Arc<FormulaModel>)>;
 
 pub struct EngineState {
@@ -116,40 +119,49 @@ impl EngineState {
     }
 
     /// 开启了公式识别时取得公式模型（首次加载可能需要下载数百 MB）；各任务共用一份。
+    /// 公式模型为 [`formula::LLM_MODEL`] 时交给“AI 服务”里为公式识别（未设置时为视觉大模型识别）选的模型。
     pub fn formula_model(
         &self,
         settings: &EngineSettings,
+        vlm: &VlmSettings,
     ) -> Result<Option<Arc<FormulaModel>>, String> {
         if !settings.formula {
             return Ok(None);
         }
+        let use_llm = settings.formula_model == formula::LLM_MODEL;
+        // 缓存键：本地模型名，或大模型的服务商 / 模型（换了模型要重建客户端）
+        let key = if use_llm {
+            let (p, m) = vlm
+                .llm
+                .target(llm::feature::FORMULA)
+                .ok_or_else(|| "请先在“AI 服务”中为公式识别选择模型".to_string())?;
+            format!("llm:{}/{m}/{}", p.id, p.effective_base_url())
+        } else {
+            settings.formula_model.clone()
+        };
         let mut slot = self
             .formula
             .lock()
             .map_err(|_| "公式模型状态已损坏".to_string())?;
         if let Some((m, d, model)) = slot.as_ref()
-            && *m == settings.formula_model
+            && *m == key
             && *d == settings.device
         {
             return Ok(Some(Arc::clone(model)));
         }
         *slot = None;
-        let model = Arc::new(
-            FormulaModel::new(
-                &settings.formula_model,
-                &LocalConfig {
-                    device: settings.device(),
-                    models_dir: Some(self.models_dir.clone()),
-                    ..Default::default()
-                },
-            )
-            .map_err(|e| e.to_string())?,
-        );
-        *slot = Some((
-            settings.formula_model.clone(),
-            settings.device.clone(),
-            Arc::clone(&model),
-        ));
+        let local = LocalConfig {
+            device: settings.device(),
+            models_dir: Some(self.models_dir.clone()),
+            ..Default::default()
+        };
+        let model = if use_llm {
+            FormulaModel::with_llm(vlm_client(vlm, llm::feature::FORMULA)?, &local)
+        } else {
+            FormulaModel::new(&settings.formula_model, &local)
+        };
+        let model = Arc::new(model.map_err(|e| e.to_string())?);
+        *slot = Some((key, settings.device.clone(), Arc::clone(&model)));
         Ok(Some(model))
     }
 
@@ -243,7 +255,7 @@ impl EngineState {
         if shared.is_empty() {
             return Err(format!("没有可用的引擎（{}）", errors.join("；")));
         }
-        let formula = self.formula_model(es)?;
+        let formula = self.formula_model(es, vlm_settings)?;
         let ids: Vec<&str> = chain
             .iter()
             .copied()

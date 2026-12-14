@@ -250,7 +250,9 @@ const extraError = computed(() => {
           <NSelect
             :value="featureValue(f.key)"
             :options="featureOptions(f.vision)"
-            :placeholder="f.key === 'terms' ? t('ai.sameAsTranslate') : t('ai.pickModel')"
+            :placeholder="
+              f.key === 'terms' ? t('ai.sameAsTranslate') : f.key === 'formula' ? t('ai.sameAsOcr') : t('ai.pickModel')
+            "
             filterable
             clearable
             size="small"

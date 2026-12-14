@@ -12,8 +12,8 @@ import AppIcon from "../components/AppIcon.vue";
 import Group from "../components/ui/Group.vue";
 import Row from "../components/ui/Row.vue";
 
-/** 公式识别模型（与 anytools_engines::formula::MODELS 对应） */
-const formulaModels = ["pp-formulanet_plus-m", "pp-formulanet_plus-s", "pp-formulanet_plus-l"] as const;
+/** 公式识别模型（与 anytools_engines::formula::MODELS 对应；llm 为“AI 服务”里的视觉大模型） */
+const formulaModels = ["pp-formulanet_plus-m", "pp-formulanet_plus-s", "pp-formulanet_plus-l", "llm"] as const;
 import HotkeyInput from "../components/ui/HotkeyInput.vue";
 import OnlineEngines from "../components/OnlineEngines.vue";
 import VlmSettings from "../components/VlmSettings.vue";

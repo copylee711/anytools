@@ -1,4 +1,4 @@
-//! 公式识别：版面分析找出公式区域，用 PP-FormulaNet 把每个区域识别成 LaTeX。
+//! 公式识别：版面分析找出公式区域，用 PP-FormulaNet（本地）或视觉大模型把每个区域识别成 LaTeX。
 //!
 //! [`FormulaEngine`] 包装任意按行识别的引擎（本地、在线、引擎链）：
 //! 1. PP-DocLayoutV3 检测行内公式 `inline_formula` 与独立公式 `display_formula`；
@@ -8,7 +8,7 @@
 //!
 //! 公式步骤出错时记录日志并退回普通识别，不让整页失败。
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 
 use anytools_core::{EngineError, EngineInfo, FormulaKind, OcrEngine, PageResult, TextBlock};
@@ -17,6 +17,7 @@ use oar_ocr::predictors::{FormulaModelKind, FormulaRecognitionPredictor};
 
 use crate::LocalConfig;
 use crate::layout::LayoutModel;
+use crate::llm::{Content, LlmClient};
 use crate::local::{session_config, set_models_dir};
 
 /// 可选的公式识别模型：(键, 显示名, 约略大小 MB)。第一个为默认。
@@ -28,6 +29,19 @@ pub const MODELS: &[(&str, &str, u32)] = &[
 
 /// 默认公式模型。
 pub const DEFAULT_MODEL: &str = "pp-formulanet_plus-m";
+/// 识别结果：(LaTeX，置信度)；识别失败为 `None`。
+type Recognized = (Option<String>, Option<f32>);
+
+/// 设置里表示“用视觉大模型识别公式”的模型名。
+pub const LLM_MODEL: &str = "llm";
+/// 每页同时发给大模型的公式请求数。
+pub const LLM_CONCURRENCY: usize = 6;
+
+/// 发给视觉大模型的系统提示。
+const LLM_SYSTEM: &str = "你是数学公式 OCR。只输出图中公式的 LaTeX：不加 $ 等定界符，不用代码块，不解释，\
+不要改正原文；多行公式用 aligned 环境和 \\\\ 换行；汉字照原样放进 \\text{}。";
+/// 公式截图高度小于此值时先放大再发给大模型（小号上下标容易认错）。
+const LLM_MIN_HEIGHT: u32 = 96;
 
 const TOKENIZER: &str = "pp-formulanet-tokenizer.json";
 /// 公式识别使用的版面模型（只有 V3 区分行内与独立公式）。
@@ -50,10 +64,14 @@ pub struct Formula {
     pub score: f32,
 }
 
-/// 版面模型 + 公式识别模型（线程安全，内部串行推理）。
+/// 版面模型 + 公式识别（本地模型或视觉大模型；线程安全，本地模型内部串行推理）。
 pub struct FormulaModel {
     layout: LayoutModel,
-    rec: Mutex<FormulaRecognitionPredictor>,
+    /// 本地公式模型。用大模型时只在本地已下载过模型的情况下懒加载，作为请求失败时的后备。
+    local: OnceLock<Option<Mutex<FormulaRecognitionPredictor>>>,
+    local_model: String,
+    local_config: LocalConfig,
+    llm: Option<LlmClient>,
     name: String,
 }
 
@@ -66,7 +84,27 @@ impl FormulaModel {
         if !MODELS.iter().any(|(k, _, _)| *k == model) {
             return Err(EngineError::Model(format!("未知的公式模型：{model}")));
         }
-        let local = &LocalConfig {
+        let this = Self::base(model, model.to_owned(), local, None)?;
+        let rec = load_local(model, &this.local_config)?;
+        let _ = this.local.set(Some(Mutex::new(rec)));
+        Ok(this)
+    }
+
+    /// 用视觉大模型识别公式：本地只跑版面分析（约 1 s/页），各公式截图并发发给 `client`。
+    /// 请求失败的公式退回本地模型 [`DEFAULT_MODEL`]，但只在它已经下载过时才用，不会为此下载；
+    /// 都不可用时这个公式交给文字引擎按普通文字识别。
+    pub fn with_llm(client: LlmClient, local: &LocalConfig) -> Result<Self, EngineError> {
+        let name = format!("{LLM_MODEL}:{}", client.model());
+        Self::base(DEFAULT_MODEL, name, local, Some(client))
+    }
+
+    fn base(
+        local_model: &str,
+        name: String,
+        local: &LocalConfig,
+        llm: Option<LlmClient>,
+    ) -> Result<Self, EngineError> {
+        let local = LocalConfig {
             device: formula_device(local.device),
             ..local.clone()
         };
@@ -75,31 +113,100 @@ impl FormulaModel {
                 .map_err(|e| EngineError::Model(format!("无法创建模型目录：{e}")))?;
             set_models_dir(dir);
         }
-        let layout = LayoutModel::new(LAYOUT, local)?;
-        let onnx = oar_ocr::download::resolve_path(format!("{model}.onnx"))
-            .map_err(|e| EngineError::Model(format!("公式模型下载失败：{e}")))?;
-        let tokenizer = oar_ocr::download::resolve_path(TOKENIZER)
-            .map_err(|e| EngineError::Model(format!("公式模型词表下载失败：{e}")))?;
-        let mut b = FormulaRecognitionPredictor::builder()
-            .model_name(model)
-            .model_kind(FormulaModelKind::PPFormulaNet)
-            .tokenizer_path(&tokenizer);
-        if let Some(ort) = session_config(local) {
-            b = b.with_ort_config(ort);
-        }
-        let rec = b
-            .build(onnx.as_path())
-            .map_err(|e| EngineError::Model(format!("公式模型加载失败：{e}")))?;
         Ok(Self {
-            layout,
-            rec: Mutex::new(rec),
-            name: model.to_owned(),
+            layout: LayoutModel::new(LAYOUT, &local)?,
+            local: OnceLock::new(),
+            local_model: local_model.to_owned(),
+            local_config: local,
+            llm,
+            name,
         })
     }
 
-    /// 模型键名。
+    /// 模型名：本地模型键名，或 `llm:<模型>`。
     pub fn name(&self) -> &str {
         &self.name
+    }
+
+    /// 本地公式模型；用大模型时只加载已下载的模型。
+    fn local_rec(&self) -> Option<&Mutex<FormulaRecognitionPredictor>> {
+        self.local
+            .get_or_init(|| {
+                let dir = self.local_config.models_dir.as_ref()?;
+                let ready = dir.join(format!("{}.onnx", self.local_model)).exists()
+                    && dir.join(TOKENIZER).exists();
+                if !ready {
+                    return None;
+                }
+                match load_local(&self.local_model, &self.local_config) {
+                    Ok(r) => Some(Mutex::new(r)),
+                    Err(e) => {
+                        tracing::warn!(error = %e, "本地公式模型加载失败，不作后备");
+                        None
+                    }
+                }
+            })
+            .as_ref()
+    }
+
+    /// 用本地模型识别一批公式截图。
+    fn recognize_local(
+        &self,
+        rec: &Mutex<FormulaRecognitionPredictor>,
+        crops: Vec<RgbImage>,
+    ) -> Result<Vec<Recognized>, EngineError> {
+        let out = {
+            let rec = rec
+                .lock()
+                .map_err(|_| EngineError::Inference("公式模型锁已损坏".into()))?;
+            rec.predict(crops)
+                .map_err(|e| EngineError::Inference(format!("公式识别失败：{e}")))?
+        };
+        Ok(out
+            .formulas
+            .into_iter()
+            .zip(out.scores)
+            .map(|(l, s)| (Some(l), s))
+            .collect())
+    }
+
+    /// 用视觉大模型并发识别公式截图；单个失败时对应位置为 `None`。
+    fn recognize_llm(&self, client: &LlmClient, crops: &[RgbImage]) -> Vec<Option<String>> {
+        let n = crops.len();
+        let out: Vec<Mutex<Option<String>>> = (0..n).map(|_| Mutex::new(None)).collect();
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        std::thread::scope(|s| {
+            for _ in 0..LLM_CONCURRENCY.min(n) {
+                s.spawn(|| {
+                    loop {
+                        let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        if i >= n {
+                            break;
+                        }
+                        let img = upscale_small(&crops[i]);
+                        let r = client.chat(
+                            Some(LLM_SYSTEM),
+                            Content::Image(&img, "识别这个公式。"),
+                            false,
+                            Some(0.0),
+                        );
+                        let latex = match r {
+                            Ok(r) => llm_latex(&r.text),
+                            Err(e) => {
+                                tracing::warn!(error = %e, "大模型识别公式失败");
+                                None
+                            }
+                        };
+                        if let Ok(mut slot) = out[i].lock() {
+                            *slot = latex;
+                        }
+                    }
+                });
+            }
+        });
+        out.into_iter()
+            .map(|m| m.into_inner().ok().flatten())
+            .collect()
     }
 
     /// 检测并识别图片中的全部公式，按版面阅读顺序返回。
@@ -112,19 +219,48 @@ impl FormulaModel {
             .iter()
             .map(|(r, _, _)| crop(image, *r, CROP_PAD))
             .collect();
-        let out = {
-            let rec = self
-                .rec
-                .lock()
-                .map_err(|_| EngineError::Inference("公式模型锁已损坏".into()))?;
-            rec.predict(crops)
-                .map_err(|e| EngineError::Inference(format!("公式识别失败：{e}")))?
+        let results: Vec<Recognized> = match &self.llm {
+            None => {
+                let rec = self
+                    .local_rec()
+                    .ok_or_else(|| EngineError::Model("本地公式模型未加载".into()))?;
+                self.recognize_local(rec, crops)?
+            }
+            Some(client) => {
+                let mut res: Vec<Recognized> = self
+                    .recognize_llm(client, &crops)
+                    .into_iter()
+                    .map(|l| (l, None))
+                    .collect();
+                let failed: Vec<usize> = (0..res.len()).filter(|&i| res[i].0.is_none()).collect();
+                if !failed.is_empty() {
+                    match self.local_rec() {
+                        Some(rec) => {
+                            tracing::info!(n = failed.len(), "大模型未识别的公式改用本地模型");
+                            let batch = failed.iter().map(|&i| crops[i].clone()).collect();
+                            match self.recognize_local(rec, batch) {
+                                Ok(out) => {
+                                    for (&i, r) in failed.iter().zip(out) {
+                                        res[i] = r;
+                                    }
+                                }
+                                Err(e) => tracing::warn!(error = %e, "本地公式模型后备失败"),
+                            }
+                        }
+                        None => tracing::warn!(
+                            n = failed.len(),
+                            "大模型未识别的公式按普通文字处理（本地公式模型未下载）"
+                        ),
+                    }
+                }
+                res
+            }
         };
         Ok(regions
             .into_iter()
-            .zip(out.formulas.iter().zip(out.scores.iter()))
+            .zip(results)
             .filter_map(|((rect, kind, layout_score), (latex, score))| {
-                let latex = clean_latex(latex)?;
+                let latex = clean_latex(&latex?)?;
                 Some(Formula {
                     kind: effective_kind(kind, &latex),
                     rect,
@@ -134,6 +270,72 @@ impl FormulaModel {
             })
             .collect())
     }
+}
+
+fn load_local(
+    model: &str,
+    local: &LocalConfig,
+) -> Result<FormulaRecognitionPredictor, EngineError> {
+    let onnx = oar_ocr::download::resolve_path(format!("{model}.onnx"))
+        .map_err(|e| EngineError::Model(format!("公式模型下载失败：{e}")))?;
+    let tokenizer = oar_ocr::download::resolve_path(TOKENIZER)
+        .map_err(|e| EngineError::Model(format!("公式模型词表下载失败：{e}")))?;
+    let mut b = FormulaRecognitionPredictor::builder()
+        .model_name(model)
+        .model_kind(FormulaModelKind::PPFormulaNet)
+        .tokenizer_path(&tokenizer);
+    if let Some(ort) = session_config(local) {
+        b = b.with_ort_config(ort);
+    }
+    b.build(onnx.as_path())
+        .map_err(|e| EngineError::Model(format!("公式模型加载失败：{e}")))
+}
+
+/// 小截图按比例放大到 [`LLM_MIN_HEIGHT`]（最多 3 倍）。
+fn upscale_small(img: &RgbImage) -> std::borrow::Cow<'_, RgbImage> {
+    let (w, h) = img.dimensions();
+    if h == 0 || h >= LLM_MIN_HEIGHT {
+        return std::borrow::Cow::Borrowed(img);
+    }
+    let f = (LLM_MIN_HEIGHT as f32 / h as f32).min(3.0);
+    let (nw, nh) = ((w as f32 * f).round() as u32, (h as f32 * f).round() as u32);
+    std::borrow::Cow::Owned(image::imageops::resize(
+        img,
+        nw.max(1),
+        nh.max(1),
+        image::imageops::FilterType::CatmullRom,
+    ))
+}
+
+/// 整理大模型回复：去掉代码块与定界符；花括号不配对、像是在解释或拒绝时返回 `None`。
+pub fn llm_latex(reply: &str) -> Option<String> {
+    let mut t = reply.trim();
+    if let Some(rest) = t.strip_prefix("```") {
+        let rest = rest.trim_start_matches(|c: char| c.is_ascii_alphabetic());
+        t = rest.trim_end().strip_suffix("```").unwrap_or(rest).trim();
+    }
+    // 多行公式合并成一行（`\\` 已表示换行），与本地模型的输出一致，也便于写入文字层
+    let t = clean_latex(&t.lines().map(str::trim).collect::<Vec<_>>().join(" "))?;
+    if t.contains("抱歉") || t.contains("无法识别") || t.contains("Sorry") {
+        return None;
+    }
+    let mut depth = 0i32;
+    let mut esc = false;
+    for c in t.chars() {
+        match c {
+            _ if esc => esc = false,
+            '\\' => esc = true,
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth < 0 {
+                    return None;
+                }
+            }
+            _ => {}
+        }
+    }
+    (depth == 0).then_some(t)
 }
 
 /// 公式模型实际使用的设备：只有 CUDA 留在显卡上，其余用 CPU。
@@ -418,6 +620,30 @@ mod tests {
         assert_eq!(r.len(), 2);
         assert_eq!(r[0].1, FormulaKind::Inline);
         assert_eq!(r[1].1, FormulaKind::Display);
+    }
+
+    #[test]
+    fn tidies_llm_replies() {
+        assert_eq!(llm_latex("```latex\nx^{2}\n```").as_deref(), Some("x^{2}"));
+        assert_eq!(llm_latex("$\\frac{1}{2}$").as_deref(), Some(r"\frac{1}{2}"));
+        assert_eq!(llm_latex(r"\{a\}").as_deref(), Some(r"\{a\}"));
+        assert_eq!(llm_latex("x^{2"), None);
+        assert_eq!(llm_latex("抱歉，图片中没有公式"), None);
+        assert_eq!(llm_latex("  "), None);
+        assert_eq!(
+            llm_latex("\\begin{aligned}\n  a &= b \\\\\n  &= c\n\\end{aligned}").as_deref(),
+            Some(r"\begin{aligned} a &= b \\ &= c \end{aligned}")
+        );
+    }
+
+    #[test]
+    fn upscales_only_small_crops() {
+        let small = RgbImage::new(100, 20);
+        assert_eq!(upscale_small(&small).dimensions(), (300, 60));
+        let mid = RgbImage::new(100, 48);
+        assert_eq!(upscale_small(&mid).dimensions(), (200, 96));
+        let big = RgbImage::new(100, 200);
+        assert_eq!(upscale_small(&big).dimensions(), (100, 200));
     }
 
     #[test]

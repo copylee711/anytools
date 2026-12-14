@@ -425,6 +425,8 @@ pub mod feature {
     pub const TRANSLATE: &str = "translate";
     /// 翻译前的术语提取；未设置时与翻译相同。
     pub const TERMS: &str = "terms";
+    /// 数学公式识别（需要视觉）；未设置时与视觉大模型识别相同。
+    pub const FORMULA: &str = "formula";
 }
 
 /// 全部大模型设置（设置文件的 `llm` 字段）。
@@ -483,6 +485,10 @@ impl LlmSettings {
         let r = match r {
             Some(r) => r,
             None if feature == feature::TERMS => self.assign.get(feature::TRANSLATE)?,
+            None if feature == feature::FORMULA => self
+                .assign
+                .get(feature::OCR)
+                .filter(|r| !r.provider.is_empty())?,
             None => return None,
         };
         let p = self.provider(&r.provider)?;
