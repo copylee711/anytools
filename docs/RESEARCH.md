@@ -67,7 +67,10 @@
 - 同步接口（`/ocr`、`/layout-parsing`）的 URL 需要在 https://aistudio.baidu.com/paddleocr/task 控制台复制，头为 `Authorization: token <token>`。
 - 实测（2026-11-25）：提交成功（code 0），但一张小图排队超过 10 分钟仍是 `pending`。2026-11-26 再测，单张 3~10 s 就完成，可见排队时间波动很大，必须设置超时后 fallback。
 - 结果 JSONL 每行一页：`result.ocrResults[0].prunedResult` 中的 `rec_texts` / `rec_scores` / `rec_polys`（四点框，像素坐标），以及 `result.dataInfo.width/height`。
-- 本项目的引擎只用 `PP-OCRv5`（纯文字行，识别不了公式）。`PP-StructureV3` / `PaddleOCR-VL` 能输出含 LaTeX 的版面结果，尚未接入。
+- 逐页引擎用 `PP-OCRv5`（纯文字行，识别不了公式）。转 Markdown 用 `PaddleOCR-VL-1.5`，排队已满时改用 `PP-StructureV3`。
+- 文档解析模型（`PaddleOCR-VL-1.5` / `PaddleOCR-VL` / `PP-StructureV3`，文档另列 `PaddleOCR-VL-1.6/1.8`、`PP-StructureV4`）的 JSONL 每行：`logId`、`errorCode`、`errorMsg`、`result.layoutParsingResults[]`（每项一页：`markdown.text` / `markdown.images`（相对路径 → 下载地址）/ `markdown.isStart` / `isEnd`、`prunedResult`、`outputImages`、`inputImage`），以及 `result.dataInfo`、`ocrResults`、`preprocessedImages`。`prunedResult` 含 `width`、`height`、`parsing_res_list`、`layout_det_res`、`overall_ocr_res`、`formula_res_list`。
+- `optionalPayload` 可用：`useDocOrientationClassify`、`useDocUnwarping`、`useChartRecognition`、`useLayoutDetection`、`prettifyMarkdown`、`showFormulaNumber` 等。轮询结果的 `extractProgress.totalPages` 是整份文档的页数，不受 `pageRanges` 影响。
+- 错误码：`10010` 任务提交队列已满（HTTP 400）。2026-12-14 下午 PaddleOCR-VL 两个版本连续返回该错误，同时 PP-StructureV3、PP-OCRv5 正常。
 
 ### MinerU（mineru.net 精准解析 API v4）
 

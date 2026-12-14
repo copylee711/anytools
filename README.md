@@ -5,7 +5,7 @@
 - **图片识别**：截图、粘贴、批量图片、二维码读写。用 Tauri 重写 [Umi-OCR](https://github.com/hiroi-sora/Umi-OCR)，并增加在线 OCR 引擎（PaddleOCR、MinerU 等）。
 - **文档识别**：参考 OCRmyPDF，为扫描版 PDF 添加不可见文字层，使其支持搜索和复制，原图像不重新压缩。
   - 可选识别数学公式（PP-DocLayoutV3 + PP-FormulaNet，本地离线）：复制、导出文本和文字层里的公式都是 LaTeX，行内写成 `$…$`，独立写成 `$$…$$`。
-  - 转 Markdown 时优先用 MinerU（含图片、表格）；没有 Token 或 MinerU 失败时改用本地识别（文字 + 公式）。
+  - 转 Markdown 依次尝试 MinerU、PaddleOCR-VL（排队已满时改用 PP-StructureV3）、本地识别（文字 + 公式），没有 Token 或请求失败时自动换下一个。
 - **文档翻译**：保留版面、公式和图表，输出单语 PDF 与双语对照 PDF（左右并排或交替页），翻译 PDF 时不改动原来的排版和公式。
   - 版面分析使用 PP-DocLayoutV3。
   - 公式按字形保护，原样搬到译文中的新位置。
@@ -26,7 +26,7 @@
 anytools ocr a.png
 anytools pdf scan.pdf scan.ocr.pdf
 anytools pdf --formula book.pdf                                 # 识别公式，文字层里是 LaTeX
-anytools md book.pdf --pages 1-20                              # 转 Markdown：MinerU 优先，失败时本地识别
+anytools md book.pdf --pages 1-20                              # 转 Markdown：MinerU → PaddleOCR-VL → 本地识别
 anytools translate paper.pdf --to zh-CN --service deepseek    # 输出 paper.zh-CN.mono.pdf / .dual.pdf
 anytools translate flyer.pdf --ocr --dual-mode alternate       # 无文字层的页先 OCR
 ```

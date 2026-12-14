@@ -119,7 +119,7 @@ const en: typeof zhCN = {
     engineModeHint: {
       pages: "Recognize each page with the engine order from Settings, then write a searchable PDF or export text.",
       mineru:
-        "Upload the whole document to MinerU first and get Markdown (LaTeX formulas, HTML tables, extracted images) under “output folder/file name/”. Without a MinerU token, or when MinerU fails, PDFs and images are recognized locally instead: text and LaTeX formulas only, no images or table structure.",
+        "Upload the whole document to MinerU first and get Markdown (LaTeX formulas, HTML tables, extracted images) under “output folder/file name/”. If MinerU is unavailable (no token or a failed request), PaddleOCR-VL (using the PaddleOCR token) and then local recognition are tried; local recognition gives text and LaTeX formulas only, without images or table structure.",
     },
     stages: {
       uploading: "Uploading",
@@ -129,6 +129,7 @@ const en: typeof zhCN = {
       converting: "Converting",
       downloading: "Downloading",
       local: "Recognizing locally",
+      "queue-full": "Service busy, retrying",
     },
   },
   qrcode: {

@@ -294,6 +294,14 @@ AnyTools 是一个本地优先的 OCR 桌面应用。它用 Tauri 2 + Vue 3 重�
     - 本地：3 页 46 个公式，48 s；不开公式时 2.7 s。公式多的第 42 页（30 个）约 23 s（CPU 30 s）。LaTeX 结构正确，少数上下限和符号认错（如 `\nu` → `v`、`-\infty` → `-a`），双重极限下标只认出一行。
     - 文字层：pdftotext 提取第 40 页，独立公式为 `$$…$$`，行内为 `1. 设 $\mid x\mid<1,\mid y\mid<1$,证明：`。
   - 未做：PaddleOCR AI Studio 的 `PP-StructureV3` / `PaddleOCR-VL`（可输出 LaTeX）尚未接入；MinerU 的 hybrid 后端只给独立公式精确坐标，行内公式只有所在段落的框，因此文字层不用 MinerU 的公式；桌面端设置与“转 Markdown”后备流程待用户实机确认。
+- [x] **PaddleOCR-VL 与公式识别加固**（2026-12-14，用户提出）：
+  - `anytools-engines::online::paddle_vl`：AI Studio 异步任务接口（与逐页 PaddleOCR 共用令牌），整份文档转 Markdown，下载 `markdown.images` 中的图片；本地上传上限 50 MB。
+  - 转 Markdown 的顺序改为 MinerU → PaddleOCR（PaddleOCR-VL-1.5，排队已满时改用 PP-StructureV3）→ 本地识别。命令行 `anytools md --via mineru,paddle_vl,local`、`--paddle-model`；桌面端同样依次尝试。
+  - AI Studio 的业务错误码先于 HTTP 状态码归类：HTTP 400 + `10010`（任务提交队列已满）归为限流，提交时按 5 / 10 / 20 s 退避重试，并能切到下一种方式（之前被当作“输入无效”而不再后备）。逐页 PaddleOCR 引擎同样受益。
+  - 公式识别修正：
+    - 用 DirectML 时，版面与公式模型改在 CPU 上跑。三个模型同占一块显卡时，实测 DirectML 设备被移除（`887A0005`），之后整个进程的识别都失败（《离散数学》第 10 页起 179 页失败）。CUDA 不受影响，仍在显卡上跑。
+    - 版面模型会把多行推导（`\begin{aligned}`、含 `\\`）标成行内公式，现按独立公式 `$$…$$` 处理；排版解析让独立公式总是单独成行。
+  - 实测：PaddleOCR-VL-1.5 / PaddleOCR-VL 在 2026-12-14 下午连续返回 `10010`；PP-StructureV3 同一接口正常，3 页 52 s，公式为 LaTeX。
 - [ ] M7 ← 下一步
 
 ### 新增里程碑：Agent 集成（用户 2026-11-25 提出，排在 M3 之后，可按需提前）

@@ -8,8 +8,8 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use anyhow::{Context, Result};
-use anytools_core::OcrEngine;
 use anytools_core::tbpu::Parser as Tbpu;
+use anytools_core::{EngineError, OcrEngine};
 use std::sync::Arc;
 
 use anytools_engines::credentials;
@@ -36,8 +36,8 @@ enum Command {
     Ocr(OcrArgs),
     /// 对 PDF 页面做识别测速（渲染 + OCR），输出每页用时与汇总
     Bench(BenchArgs),
-    /// 把文档转成 Markdown（公式为 LaTeX）：优先用 MinerU 在线服务；未配置令牌或请求失败时
-    /// 改用本地识别（PP-OCR + 公式识别，只支持 PDF 与图片）
+    /// 把文档转成 Markdown（公式为 LaTeX）：依次尝试 MinerU、PaddleOCR-VL、本地识别
+    /// （PP-OCR + 公式识别，只支持 PDF 与图片），未配置令牌或失败时换下一个
     Md(MdArgs),
     /// 列出可用的在线引擎及其密钥环境变量
     Engines,
@@ -82,7 +82,7 @@ struct McpArgs {
 
 #[derive(Args)]
 struct MdArgs {
-    /// 输入文件（PDF、图片、doc/docx、ppt/pptx）
+    /// 输入文件（PDF、图片；MinerU 还支持 doc/docx、ppt/pptx）
     input: PathBuf,
     /// 输出目录，结果放在 <输出目录>/<文件名>/ 下；默认与输入同目录
     #[arg(short, long)]
@@ -90,15 +90,23 @@ struct MdArgs {
     /// 页码范围，如 1-10,15
     #[arg(long)]
     pages: Option<String>,
+    /// 依次尝试的方式，逗号分隔：mineru（MinerU）、paddle_vl（PaddleOCR-VL，用 PaddleOCR 的令牌）、
+    /// local（本地 PP-OCR + 公式识别）。未配置令牌或失败时换下一个
+    #[arg(long, default_value = "mineru,paddle_vl,local")]
+    via: String,
+    /// 等同 `--via local`
+    #[arg(long)]
+    local: bool,
+    /// 只用 `--via` 中的第一个方式，失败时直接报错
+    #[arg(long)]
+    no_fallback: bool,
     /// MinerU 模型：vlm（精度高）/ pipeline（速度快）
     #[arg(long, default_value = "vlm")]
     model: String,
-    /// 不用 MinerU，直接本地识别
-    #[arg(long)]
-    local: bool,
-    /// MinerU 失败时不改用本地识别，直接报错
-    #[arg(long, conflicts_with = "local")]
-    no_fallback: bool,
+    /// PaddleOCR 文档解析模型：PaddleOCR-VL-1.5 / PaddleOCR-VL / PP-StructureV3。
+    /// 不指定时用 PaddleOCR-VL-1.5，排队已满再改用 PP-StructureV3
+    #[arg(long, default_value = "")]
+    paddle_model: String,
     /// 本地识别的公式模型：pp-formulanet_plus-m / pp-formulanet_plus-s / pp-formulanet_plus-l
     #[arg(long, default_value = formula::DEFAULT_MODEL)]
     formula_model: String,
@@ -108,23 +116,18 @@ struct MdArgs {
 }
 
 fn run_md(args: MdArgs) -> Result<()> {
-    if args.local {
-        return run_md_local(&args);
+    let via: Vec<String> = if args.local {
+        vec!["local".into()]
+    } else {
+        args.via
+            .split(',')
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty())
+            .collect()
+    };
+    if via.is_empty() {
+        anyhow::bail!("--via 不能为空");
     }
-    let preset = online::mineru_preset();
-    let mut config = credentials::online_config(&preset);
-    if config.get("token").is_none() {
-        if args.no_fallback {
-            anyhow::bail!(
-                "未配置 MinerU 令牌（运行 `anytools auth` 或设置 ANYTOOLS_MINERU_TOKEN）"
-            );
-        }
-        eprintln!("未配置 MinerU 令牌，改用本地识别");
-        return run_md_local(&args);
-    }
-    config
-        .fields
-        .insert("model_version".into(), args.model.clone());
     let out = args
         .output
         .clone()
@@ -136,54 +139,118 @@ fn run_md(args: MdArgs) -> Result<()> {
         let _ =
             ctrlc::set_handler(move || cancel.store(true, std::sync::atomic::Ordering::Relaxed));
     }
-    let t = Instant::now();
-    let result = mineru::convert(
-        &args.input,
-        &out,
-        &mineru::Options {
-            config,
-            page_ranges: args.pages.clone(),
-            deadline_secs: 0,
-        },
-        &cancel,
-        |p| match p {
-            mineru::Progress::Uploading => eprintln!("上传中…"),
-            mineru::Progress::Running {
-                state,
-                extracted,
-                total,
-            } => {
-                eprintln!(
-                    "{state} {extracted}/{total}（{:.0} s）",
-                    t.elapsed().as_secs_f64()
-                )
+    let tries = if args.no_fallback { 1 } else { via.len() };
+    let mut last_err = None;
+    for (k, way) in via.iter().take(tries).enumerate() {
+        let t = Instant::now();
+        let r = match way.as_str() {
+            "mineru" => md_online(&args, &out, &cancel, true),
+            "paddle_vl" => md_online(&args, &out, &cancel, false),
+            "local" => run_md_local(&args, &out, &cancel),
+            other => anyhow::bail!("未知方式 {other}，可选 mineru、paddle_vl、local"),
+        };
+        match r {
+            Ok(md) => {
+                eprintln!("完成（{way}），用时 {:.1} s", t.elapsed().as_secs_f64());
+                println!("{}", md.display());
+                return Ok(());
             }
-            mineru::Progress::Downloading => eprintln!("下载结果…"),
-        },
-    );
-    let result = match result {
-        Ok(r) => r,
-        Err(e) if e.should_fallback() && !args.no_fallback => {
-            eprintln!("MinerU 失败：{e}；改用本地识别");
-            return run_md_local(&args);
+            Err(e) => {
+                let fatal = e
+                    .downcast_ref::<EngineError>()
+                    .is_some_and(|e| !e.should_fallback());
+                if fatal || k + 1 == tries {
+                    return Err(e);
+                }
+                eprintln!("{way} 不可用：{e:#}；改用 {}", via[k + 1]);
+                last_err = Some(e);
+            }
         }
-        Err(e) => return Err(e.into()),
+    }
+    Err(last_err.unwrap_or_else(|| anyhow::anyhow!("没有可用的转换方式")))
+}
+
+/// MinerU（`mineru = true`）或 PaddleOCR-VL 在线转换。未配置令牌时返回 `NotConfigured`。
+fn md_online(
+    args: &MdArgs,
+    out: &std::path::Path,
+    cancel: &std::sync::atomic::AtomicBool,
+    mineru: bool,
+) -> Result<PathBuf> {
+    let t = Instant::now();
+    let progress = |p: mineru::Progress| match p {
+        mineru::Progress::Uploading => eprintln!("上传中…"),
+        mineru::Progress::Running {
+            state,
+            extracted,
+            total,
+        } => eprintln!(
+            "{state} {extracted}/{total}（{:.0} s）",
+            t.elapsed().as_secs_f64()
+        ),
+        mineru::Progress::Downloading => eprintln!("下载结果…"),
     };
-    eprintln!("完成，用时 {:.1} s", t.elapsed().as_secs_f64());
-    println!("{}", result.markdown.display());
-    Ok(())
+    let r = if mineru {
+        let mut config = credentials::online_config(&online::mineru_preset());
+        if config.get("token").is_none() {
+            return Err(EngineError::NotConfigured(
+                "MinerU 令牌（运行 `anytools auth` 或设置 ANYTOOLS_MINERU_TOKEN）".into(),
+            )
+            .into());
+        }
+        config
+            .fields
+            .insert("model_version".into(), args.model.clone());
+        eprintln!("使用 MinerU…");
+        mineru::convert(
+            &args.input,
+            out,
+            &mineru::Options {
+                config,
+                page_ranges: args.pages.clone(),
+                deadline_secs: 0,
+            },
+            cancel,
+            progress,
+        )
+    } else {
+        let config = credentials::online_config(&online::paddle_vl::token_preset());
+        if config.get("token").is_none() {
+            return Err(EngineError::NotConfigured(
+                "PaddleOCR 令牌（运行 `anytools auth` 或设置 ANYTOOLS_PADDLE_TOKEN）".into(),
+            )
+            .into());
+        }
+        eprintln!("使用 PaddleOCR 文档解析…");
+        online::paddle_vl::convert(
+            &args.input,
+            out,
+            &online::paddle_vl::Options {
+                config,
+                model: args.paddle_model.clone(),
+                page_ranges: args.pages.clone(),
+                deadline_secs: 0,
+            },
+            cancel,
+            progress,
+        )
+    };
+    Ok(r?.markdown)
 }
 
 /// 本地转 Markdown：本地 PP-OCR + 公式识别。
-fn run_md_local(args: &MdArgs) -> Result<()> {
+fn run_md_local(
+    args: &MdArgs,
+    out: &std::path::Path,
+    cancel: &std::sync::atomic::AtomicBool,
+) -> Result<PathBuf> {
     if !anytools_pdf::markdown::supported(&args.input) {
-        anyhow::bail!("本地识别只支持 PDF 和图片：{}", args.input.display());
+        return Err(EngineError::InvalidInput(format!(
+            "本地识别只支持 PDF 和图片：{}",
+            args.input.display()
+        ))
+        .into());
     }
-    let out = args
-        .output
-        .clone()
-        .or_else(|| args.input.parent().map(PathBuf::from))
-        .unwrap_or_default();
     let t = Instant::now();
     eprintln!(
         "加载本地模型（公式模型 {}，首次使用需下载）…",
@@ -209,21 +276,15 @@ fn run_md_local(args: &MdArgs) -> Result<()> {
     .context("加载本地引擎失败")?;
     let engine: Arc<dyn OcrEngine> = Arc::new(FormulaEngine::new(Arc::new(local), formula));
     let pdf = PdfTool::new()?;
-    let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    {
-        let cancel = Arc::clone(&cancel);
-        let _ =
-            ctrlc::set_handler(move || cancel.store(true, std::sync::atomic::Ordering::Relaxed));
-    }
     let mut done = 0usize;
     let mut total = 0usize;
     let md = anytools_pdf::markdown::convert_local(
         &pdf,
         &[engine],
         &args.input,
-        &out,
+        out,
         args.pages.as_deref().unwrap_or(""),
-        &cancel,
+        cancel,
         |p| match p {
             Progress::Planned { to_ocr, .. } => total = to_ocr,
             Progress::Page(r) => {
@@ -236,9 +297,7 @@ fn run_md_local(args: &MdArgs) -> Result<()> {
             _ => {}
         },
     )?;
-    eprintln!("完成，用时 {:.1} s", t.elapsed().as_secs_f64());
-    println!("{}", md.display());
-    Ok(())
+    Ok(md)
 }
 
 /// 按服务预设构造 VLM 客户端。密钥、模型、地址都按“环境变量 → 凭据管理器（anytools auth）”取值。

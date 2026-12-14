@@ -15,6 +15,7 @@ mod tencent;
 mod youdao;
 
 pub mod mineru;
+pub mod paddle_vl;
 
 use std::collections::BTreeMap;
 use std::io::Cursor;

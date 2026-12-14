@@ -70,8 +70,23 @@ impl Parser {
         }
     }
 
-    /// 执行排版解析。
+    /// 执行排版解析。独立公式（[`crate::FormulaKind::Display`]）总是单独成行。
     pub fn run(self, blocks: Vec<TextBlock>) -> Vec<TextBlock> {
+        let mut out = self.run_inner(blocks);
+        if self != Parser::None {
+            for i in 0..out.len() {
+                if out[i].formula == Some(crate::FormulaKind::Display) {
+                    out[i].end = "\n".into();
+                    if i > 0 {
+                        out[i - 1].end = "\n".into();
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    fn run_inner(self, blocks: Vec<TextBlock>) -> Vec<TextBlock> {
         match self {
             Parser::None => {
                 // 保留引擎给出的顺序与分隔符

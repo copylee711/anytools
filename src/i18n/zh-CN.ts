@@ -117,7 +117,7 @@ export default {
     engineModeHint: {
       pages: "按设置里的引擎顺序逐页识别，生成可搜索 PDF 或导出文本。",
       mineru:
-        "优先把整份文档上传到 MinerU，输出 Markdown（公式为 LaTeX、表格为 HTML、图片单独保存），放在“输出目录/文件名/”下。没有填写 MinerU 的 Token 或 MinerU 失败时，PDF 和图片改用本地识别：只有文字和公式（LaTeX），没有图片和表格结构。",
+        "优先把整份文档上传到 MinerU，输出 Markdown（公式为 LaTeX、表格为 HTML、图片单独保存），放在“输出目录/文件名/”下。MinerU 不可用（没有 Token 或请求失败）时，依次改用 PaddleOCR-VL（使用 PaddleOCR 的令牌）和本地识别；本地识别只有文字和公式（LaTeX），没有图片和表格结构。",
     },
     stages: {
       uploading: "上传中",
@@ -127,6 +127,7 @@ export default {
       converting: "转换中",
       downloading: "下载结果",
       local: "本地识别",
+      "queue-full": "服务繁忙，稍后重试",
     },
   },
   qrcode: {

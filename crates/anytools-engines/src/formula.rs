@@ -59,10 +59,17 @@ pub struct FormulaModel {
 
 impl FormulaModel {
     /// 加载模型（首次使用时下载，公式模型约 230~730 MB）。`model` 见 [`MODELS`]。
+    ///
+    /// 设备为 DirectML 或自动时，版面与公式模型改用 CPU：与 OCR 共用一块显卡时，
+    /// 公式解码占用大量显存，实测会让 DirectML 设备被移除（887A0005），之后整个进程的 GPU 推理都失败。
     pub fn new(model: &str, local: &LocalConfig) -> Result<Self, EngineError> {
         if !MODELS.iter().any(|(k, _, _)| *k == model) {
             return Err(EngineError::Model(format!("未知的公式模型：{model}")));
         }
+        let local = &LocalConfig {
+            device: formula_device(local.device),
+            ..local.clone()
+        };
         if let Some(dir) = &local.models_dir {
             std::fs::create_dir_all(dir)
                 .map_err(|e| EngineError::Model(format!("无法创建模型目录：{e}")))?;
@@ -117,14 +124,23 @@ impl FormulaModel {
             .into_iter()
             .zip(out.formulas.iter().zip(out.scores.iter()))
             .filter_map(|((rect, kind, layout_score), (latex, score))| {
+                let latex = clean_latex(latex)?;
                 Some(Formula {
+                    kind: effective_kind(kind, &latex),
                     rect,
-                    latex: clean_latex(latex)?,
-                    kind,
+                    latex,
                     score: score.unwrap_or(layout_score),
                 })
             })
             .collect())
+    }
+}
+
+/// 公式模型实际使用的设备：只有 CUDA 留在显卡上，其余用 CPU。
+pub fn formula_device(device: crate::Device) -> crate::Device {
+    match device {
+        crate::Device::Cuda(id) => crate::Device::Cuda(id),
+        _ => crate::Device::Cpu,
     }
 }
 
@@ -141,6 +157,15 @@ pub fn formula_regions(layout: &[(String, [f32; 4], f32)]) -> Vec<([f32; 4], For
             (r[2] - r[0] >= 4.0 && r[3] - r[1] >= 4.0).then_some((*r, kind, *score))
         })
         .collect()
+}
+
+/// 版面模型有时把多行推导标成行内公式；LaTeX 里有换行或环境时按独立公式处理。
+pub fn effective_kind(kind: FormulaKind, latex: &str) -> FormulaKind {
+    if latex.contains(r"\\") || latex.contains(r"\begin{") {
+        FormulaKind::Display
+    } else {
+        kind
+    }
 }
 
 /// 整理模型输出的 LaTeX：去掉首尾空白和多余的定界符；空结果返回 `None`。
@@ -393,6 +418,27 @@ mod tests {
         assert_eq!(r.len(), 2);
         assert_eq!(r[0].1, FormulaKind::Inline);
         assert_eq!(r[1].1, FormulaKind::Display);
+    }
+
+    #[test]
+    fn formula_models_avoid_directml() {
+        use crate::Device;
+        assert_eq!(formula_device(Device::DirectMl(1)), Device::Cpu);
+        assert_eq!(formula_device(Device::Auto), Device::Cpu);
+        assert_eq!(formula_device(Device::Cuda(0)), Device::Cuda(0));
+    }
+
+    #[test]
+    fn multiline_inline_becomes_display() {
+        let k = effective_kind(
+            FormulaKind::Inline,
+            r"\begin{aligned}a&=b\\&=c\end{aligned}",
+        );
+        assert_eq!(k, FormulaKind::Display);
+        assert_eq!(
+            effective_kind(FormulaKind::Inline, "x^2"),
+            FormulaKind::Inline
+        );
     }
 
     #[test]

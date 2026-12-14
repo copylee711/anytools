@@ -152,3 +152,22 @@ fn ignore_area_removes_contained_blocks() {
     assert!(!texts(&out).contains(&"标题"));
     assert_eq!(out.len(), 6);
 }
+
+#[test]
+fn display_formula_gets_own_line() {
+    let blocks = vec![
+        tb("可得", 0., 0., 40., 20.),
+        crate::TextBlock::formula(
+            "a=b",
+            [0., 22., 100., 60.],
+            0.9,
+            crate::FormulaKind::Display,
+        ),
+        tb("于是", 0., 62., 40., 82.),
+    ];
+    for parser in [Parser::MultiPara, Parser::SinglePara, Parser::MultiNone] {
+        let out = parser.run(blocks.clone());
+        let text: String = out.iter().map(|b| format!("{}{}", b.text, b.end)).collect();
+        assert!(text.contains("可得\n$$a=b$$\n"), "{parser:?}: {text:?}");
+    }
+}

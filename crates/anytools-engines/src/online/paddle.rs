@@ -11,7 +11,7 @@ use serde_json::Value;
 
 use super::*;
 
-const JOBS: &str = "https://paddleocr.aistudio-app.com/api/v2/ocr/jobs";
+pub(crate) const JOBS: &str = "https://paddleocr.aistudio-app.com/api/v2/ocr/jobs";
 
 pub fn preset() -> Preset {
     Preset {
@@ -23,7 +23,7 @@ pub fn preset() -> Preset {
             true,
         ),
         fields: vec![Field::secret("token", "访问令牌")],
-        note: "PP-OCRv5，行级坐标，有每日免费页数。异步排队，高峰期可能较慢。",
+        note: "PP-OCRv5，行级坐标，有每日免费页数。异步排队，高峰期可能较慢。同一令牌也用于文档转 Markdown 的 PaddleOCR-VL。",
         verified: true,
     }
 }
@@ -52,15 +52,10 @@ impl Paddle {
     fn auth(&self) -> String {
         format!("bearer {}", self.token)
     }
-
-    fn api(&self, v: Value) -> Result<Value, EngineError> {
-        api_error(&v)?;
-        Ok(v)
-    }
 }
 
 /// AI Studio 在 JSON 中用 `code` / `errorCode` 表示业务错误。
-fn api_error(v: &Value) -> Result<(), EngineError> {
+pub(crate) fn api_error(v: &Value) -> Result<(), EngineError> {
     let code = v
         .get("code")
         .or_else(|| v.get("errorCode"))
@@ -78,10 +73,26 @@ fn api_error(v: &Value) -> Result<(), EngineError> {
     );
     Err(match code {
         12001 => EngineError::QuotaExceeded(msg),
-        12002 => EngineError::RateLimited(msg),
+        // 12002 请求过于频繁；10010 任务提交队列已满
+        12002 | 10010 => EngineError::RateLimited(msg),
         401 | 403 | 11001..=11999 => EngineError::Unauthorized(msg),
         _ => EngineError::Inference(msg),
     })
+}
+
+/// 读取 AI Studio 的 JSON 响应：先按业务错误码归类（如 HTTP 400 + 10010 队列已满应视为限流），
+/// 没有错误码时再按 HTTP 状态码归类。
+pub(crate) fn read_api(
+    resp: Result<ureq::http::Response<ureq::Body>, ureq::Error>,
+) -> Result<Value, EngineError> {
+    let (status, body) = read_text(resp)?;
+    if let Ok(v) = serde_json::from_str::<Value>(&body) {
+        api_error(&v)?;
+        check_status(status, &body)?;
+        return Ok(v);
+    }
+    check_status(status, &body)?;
+    parse_json(&body)
 }
 
 /// 解析结果 JSONL 的第一页。
@@ -130,13 +141,13 @@ impl OcrEngine for Paddle {
             .text("optionalPayload", payload)
             .file("file", "page.jpg", Encoding::Jpeg(0).mime(), &data)
             .finish();
-        let submit = self.api(read_json(
+        let submit = read_api(
             self.agent
                 .post(JOBS)
                 .header("Authorization", self.auth())
                 .header("Content-Type", ct)
                 .send(&body[..]),
-        )?)?;
+        )?;
         let job = submit
             .pointer("/data/jobId")
             .and_then(Value::as_str)
@@ -153,12 +164,12 @@ impl OcrEngine for Paddle {
             }
             std::thread::sleep(wait);
             wait = (wait * 3 / 2).min(Duration::from_secs(4));
-            let s = self.api(read_json(
+            let s = read_api(
                 self.agent
                     .get(format!("{JOBS}/{job}"))
                     .header("Authorization", self.auth())
                     .call(),
-            )?)?;
+            )?;
             match s.pointer("/data/state").and_then(Value::as_str) {
                 Some("done") => {
                     break s
@@ -209,6 +220,13 @@ mod tests {
         assert_eq!(b[0].text, "第5章");
         assert_eq!(b[0].bbox[2], [2082.0, 300.0]);
         assert_eq!(b[1].text, "067");
+    }
+
+    #[test]
+    fn queue_full_is_rate_limited() {
+        let v: Value =
+            serde_json::from_str(r#"{"code":10010,"msg":"任务提交队列已满，请稍后重试"}"#).unwrap();
+        assert!(matches!(api_error(&v), Err(EngineError::RateLimited(_))));
     }
 
     #[test]

@@ -158,8 +158,9 @@ pub struct MineruJob {
     pub out_dir: String,
 }
 
-/// 启动转 Markdown 任务，逐个文件串行处理。优先用 MinerU（服务端排队，本地并发意义不大）；
-/// 未配置令牌或 MinerU 失败（网络、额度、超时等）时，PDF 与图片改用本地识别（开启公式识别）。
+/// 启动转 Markdown 任务，逐个文件串行处理（服务端排队，本地并发意义不大）。依次尝试：
+/// MinerU → PaddleOCR-VL（用 PaddleOCR 的令牌）→ 本地识别（PDF 与图片，开启公式识别）。
+/// 未配置令牌或遇到网络、额度、超时等错误时换下一个。
 #[tauri::command]
 pub fn mineru_start(
     app: AppHandle,
@@ -171,6 +172,8 @@ pub fn mineru_start(
     let preset = online::mineru_preset();
     let config = engines::online_config(&preset, &settings.online());
     let has_token = config.get("token").is_some();
+    let paddle_config =
+        engines::online_config(&online::paddle_vl::token_preset(), &settings.online());
     let pdf = pdf.get()?;
     let jobs_state = Arc::clone(&jobs_state);
     let (job, cancel) = jobs_state.register();
@@ -198,34 +201,54 @@ pub fn mineru_start(
                 page_ranges: Some(args.pages.clone()),
                 deadline_secs: 0,
             };
+            let progress = |p: mineru::Progress| {
+                let (stage, done, total) = match p {
+                    mineru::Progress::Uploading => ("uploading".to_owned(), 0, 0),
+                    mineru::Progress::Running {
+                        state,
+                        extracted,
+                        total,
+                    } => (state, extracted as usize, total as usize),
+                    mineru::Progress::Downloading => ("downloading".to_owned(), 0, 0),
+                };
+                emit(JobEvent::Progress {
+                    job,
+                    file: i,
+                    stage,
+                    done,
+                    total,
+                });
+            };
             let r = if !has_token {
                 Err(EngineError::NotConfigured(
                     "未配置 MinerU 的 API Token".into(),
                 ))
             } else {
-                mineru::convert(input, &out, &opts, &cancel, |p| {
-                    let (stage, done, total) = match p {
-                        mineru::Progress::Uploading => ("uploading".to_owned(), 0, 0),
-                        mineru::Progress::Running {
-                            state,
-                            extracted,
-                            total,
-                        } => (state, extracted as usize, total as usize),
-                        mineru::Progress::Downloading => ("downloading".to_owned(), 0, 0),
-                    };
-                    emit(JobEvent::Progress {
-                        job,
-                        file: i,
-                        stage,
-                        done,
-                        total,
-                    });
-                })
-                .map(|o| o.markdown)
+                mineru::convert(input, &out, &opts, &cancel, progress).map(|o| o.markdown)
+            };
+            // 第二顺位：PaddleOCR-VL（与逐页 PaddleOCR 共用令牌）
+            let r = match r {
+                Err(e) if e.should_fallback() && paddle_config.get("token").is_some() => {
+                    tracing::warn!(error = %e, "MinerU 不可用，改用 PaddleOCR-VL");
+                    online::paddle_vl::convert(
+                        input,
+                        &out,
+                        &online::paddle_vl::Options {
+                            config: paddle_config.clone(),
+                            model: String::new(),
+                            page_ranges: Some(args.pages.clone()),
+                            deadline_secs: 0,
+                        },
+                        &cancel,
+                        progress,
+                    )
+                    .map(|o| o.markdown)
+                }
+                other => other,
             };
             let r = match r {
                 Err(e) if e.should_fallback() && anytools_pdf::markdown::supported(input) => {
-                    tracing::warn!(error = %e, "MinerU 不可用，改用本地识别");
+                    tracing::warn!(error = %e, "在线解析不可用，改用本地识别");
                     emit(JobEvent::Progress {
                         job,
                         file: i,
@@ -260,9 +283,9 @@ pub fn mineru_start(
                                     });
                                 },
                             )
-                            .map_err(|le| format!("MinerU：{e}；本地识别：{le}"))
+                            .map_err(|le| format!("在线解析：{e}；本地识别：{le}"))
                         }
-                        Err(le) => Err(format!("MinerU：{e}；本地引擎：{le}")),
+                        Err(le) => Err(format!("在线解析：{e}；本地引擎：{le}")),
                     }
                 }
                 other => other.map_err(|e| e.to_string()),
